@@ -642,6 +642,10 @@ class AI:
             else:
                return (None, "Could not contact the server.")
 
+        # Reports need their summary and paging fields as well as the rows.
+        if result_field is None:
+            return (jobj, "")
+
         return (jobj[result_field], "")
 
     @staticmethod
@@ -756,6 +760,137 @@ class AI:
                                                   "Start": start,\
                                                   "End": end})
     
+    @staticmethod
+    def get_floating_capacity(token, product_id=0, start="", end="",
+                              capacity_mode="exceeded", granularity="day",
+                              page=1, limit=100):
+        """
+        Retrieve excess or unused floating-license capacity by product and period.
+        Requires Usage Analytics permission. Use product_id=0 for all products
+        allowed by the token. capacity_mode is "exceeded" or "below", and
+        granularity is "day" or "30m".
+
+        Supply start and end together as inclusive UTC dates in yyyy-MM-dd
+        format, covering at most 90 days and not extending into the future.
+        Omit both for the last 7 UTC calendar days, including today.
+        page starts at 1; limit defaults to 100 and is capped at 1000 by the API.
+
+        Returns (report, message), or (None, message) on failure. report is the
+        full dictionary with camelCase fields, including periods, summary,
+        page, limit, total, returned, and generatedUtc. Check each period's
+        hasData before interpreting zero usage as observed data.
+
+        More docs: https://app.cryptolens.io/docs/api/v3/GetFloatingCapacity
+        """
+
+        return AI.__get_usage_analytics("ai/GetFloatingCapacity", None, token, {
+            "ProductId": product_id,
+            "Start": start,
+            "End": end,
+            "CapacityMode": capacity_mode,
+            "Granularity": granularity,
+            "Page": page,
+            "Limit": limit})
+
+    @staticmethod
+    def get_floating_capacity_licenses(token, product_id, interval_start_utc,
+                                       capacity_mode="exceeded", page=1,
+                                       limit=100):
+        """
+        Retrieve licenses contributing to excess or unused floating capacity.
+        Requires Usage Analytics permission. Returning customer names, company
+        names, and email addresses also requires Get Customers permission.
+
+        product_id is required. interval_start_utc is a non-future Unix timestamp
+        in seconds, aligned to a 30-minute UTC boundary. It can be taken from a
+        Get Floating Capacity period's worstIntervalStartUtc. capacity_mode is
+        "exceeded" or "below". page starts at 1; limit defaults to 100 and is
+        capped at 1000 by the API.
+
+        Returns (report, message), or (None, message) on failure. report is the
+        full dictionary with camelCase fields, including licenses, hasData,
+        page, limit, total, returned, and generatedUtc. An empty licenses list
+        can mean there is no finding or that the requested page is out of range.
+
+        More docs: https://app.cryptolens.io/docs/api/v3/GetFloatingCapacityLicenses
+        """
+
+        return AI.__get_usage_analytics("ai/GetFloatingCapacityLicenses", None, token, {
+            "ProductId": product_id,
+            "IntervalStartUtc": interval_start_utc,
+            "CapacityMode": capacity_mode,
+            "Page": page,
+            "Limit": limit})
+
+    @staticmethod
+    def get_floating_capacity_history(token, product_id, key_id=0, key="",
+                                      start="", end="", page=1, limit=100):
+        """
+        Retrieve a license's recorded floating usage and historical limits.
+        Requires Usage Analytics permission. Supply product_id and either
+        key_id or key. If both are supplied, they must identify the same
+        license in that product.
+
+        Supply start and end together as inclusive UTC dates in yyyy-MM-dd
+        format, covering at most 90 days and not extending into the future.
+        Omit both for the last 30 UTC calendar days, including today.
+        page starts at 1; limit defaults to 100 and is capped at 1000 by the API.
+
+        Returns (report, message), or (None, message) on failure. report is the
+        full dictionary with camelCase fields, including points, summary,
+        page, limit, total, returned, and generatedUtc. Points retain tracking
+        gaps, historical limits, and any available baseline. Use
+        report["summary"]["hasTrackedCapacityData"] to check for usable
+        tracked capacity, even when the requested page is empty.
+
+        More docs: https://app.cryptolens.io/docs/api/v3/GetFloatingCapacityHistory
+        """
+
+        return AI.__get_usage_analytics("ai/GetFloatingCapacityHistory", None, token, {
+            "ProductId": product_id,
+            "KeyId": key_id,
+            "Key": key,
+            "Start": start,
+            "End": end,
+            "Page": page,
+            "Limit": limit})
+
+    @staticmethod
+    def get_expiring_licenses(token, product_id=0, window="7d", customer_id=None,
+                               include_blocked_licenses=False, page=1, limit=100):
+        """
+        Retrieve upcoming license expirations and a 7/14/30-day summary.
+        Requires Usage Analytics permission. Returning customer names, company
+        names, and email addresses also requires Get Customers permission.
+
+        Use product_id=0 for all products allowed by the token. window defaults
+        to "7d" and accepts a nonnegative integer with d, w, m, or y for days,
+        weeks, calendar months, or calendar years. A bare integer means days.
+        customer_id=None omits the customer filter; otherwise supply a positive
+        customer ID. Blocked licenses are excluded unless
+        include_blocked_licenses=True. page starts at 1; limit defaults to 100
+        and is capped at 1000 by the API.
+
+        Returns (report, message), or (None, message) on failure. report is the
+        full dictionary with camelCase fields, including licenses, summary,
+        expiresBeforeUtc, page, limit, total, returned, and generatedUtc.
+        The summary respects the filters but is independent of window and page.
+
+        More docs: https://app.cryptolens.io/docs/api/v3/GetExpiringLicenses
+        """
+
+        params = {
+            "ProductId": product_id,
+            "Window": window,
+            "IncludeBlockedLicenses": include_blocked_licenses,
+            "Page": page,
+            "Limit": limit}
+
+        if customer_id is not None:
+            params["CustomerId"] = customer_id
+
+        return AI.__get_usage_analytics("ai/GetExpiringLicenses", None, token, params)
+
     @staticmethod
     def get_web_api_log(token, product_id = 0, key = "", machine_code="", friendly_name = "",\
                         limit = 10, starting_after = 0, ending_before=0, order_by=""):
