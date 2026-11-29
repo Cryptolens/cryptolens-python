@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from licensing.internal import HelperMethods
 from licensing.methods import AI
@@ -122,6 +123,53 @@ class AIUsageAnalyticsTests(unittest.TestCase):
                 "Key": "AAAA-BBBB-CCCC-DDDD",
                 "MachineCode": "MACHINE-1"
             })
+
+    @patch.object(HelperMethods, "send_request", return_value='{"result": 0}')
+    def test_floating_capacity_minimum_without_mode(self, send_request):
+        for minimum in (0, 90, 110):
+            with self.subTest(minimum=minimum):
+                AI.get_floating_capacity_licenses(
+                    "token", 123, 1800, min_utilization_percent=minimum)
+
+                send_request.assert_called_with("ai/GetFloatingCapacityLicenses", {
+                    "token": "token", "ProductId": 123, "IntervalStartUtc": 1800,
+                    "MinUtilizationPercent": minimum, "Page": 1, "Limit": 100})
+
+    @patch.object(HelperMethods, "send_request", return_value='{"result": 0}')
+    def test_floating_capacity_minimum_with_explicit_mode(self, send_request):
+        for mode in ("below", "exceeded"):
+            with self.subTest(mode=mode):
+                AI.get_floating_capacity_licenses(
+                    "token", 123, 1800, mode, 2, 10, min_utilization_percent=90)
+
+                send_request.assert_called_with("ai/GetFloatingCapacityLicenses", {
+                    "token": "token", "ProductId": 123, "IntervalStartUtc": 1800,
+                    "CapacityMode": mode, "MinUtilizationPercent": 90, "Page": 2, "Limit": 10})
+
+    @patch.object(HelperMethods, "send_request", return_value='{"result": 0}')
+    def test_reports_without_new_filters_keep_existing_requests(self, send_request):
+        AI.get_floating_capacity_licenses("token", 123, 1800)
+        send_request.assert_called_with("ai/GetFloatingCapacityLicenses", {
+            "token": "token", "ProductId": 123, "IntervalStartUtc": 1800,
+            "CapacityMode": "exceeded", "Page": 1, "Limit": 100})
+
+        AI.get_expiring_licenses("token", 123, "90d", 456, True, 2, 10)
+        send_request.assert_called_with("ai/GetExpiringLicenses", {
+            "token": "token", "ProductId": 123, "Window": "90d", "CustomerId": 456,
+            "IncludeBlockedLicenses": True, "Page": 2, "Limit": 10})
+
+    @patch.object(HelperMethods, "send_request")
+    def test_expiring_licenses_last_seen_filter_preserves_page_activity(self, send_request):
+        report = {"result": 0, "licenses": [], "pageActivity": {"nextPage": 3, "noRecordedActivity": 1}}
+        send_request.return_value = json.dumps(report)
+
+        result = AI.get_expiring_licenses(
+            "token", window="90d", page=2, limit=10, last_seen_days=30)
+
+        send_request.assert_called_once_with("ai/GetExpiringLicenses", {
+            "token": "token", "ProductId": 0, "Window": "90d", "IncludeBlockedLicenses": False,
+            "LastSeenDays": 30, "Page": 2, "Limit": 10})
+        self.assertEqual(result, (report, ""))
 
 
 if __name__ == "__main__":

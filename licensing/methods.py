@@ -794,18 +794,23 @@ class AI:
 
     @staticmethod
     def get_floating_capacity_licenses(token, product_id, interval_start_utc,
-                                       capacity_mode="exceeded", page=1,
-                                       limit=100):
+                                       capacity_mode=None, page=1, limit=100,
+                                       min_utilization_percent=None):
         """
-        Retrieve licenses contributing to excess or unused floating capacity.
+        Retrieve licenses by floating-seat utilization in a 30-minute UTC interval.
         Requires Usage Analytics permission. Returning customer names, company
         names, and email addresses also requires Get Customers permission.
 
         product_id is required. interval_start_utc is a non-future Unix timestamp
         in seconds, aligned to a 30-minute UTC boundary. It can be taken from a
-        Get Floating Capacity period's worstIntervalStartUtc. capacity_mode is
-        "exceeded" or "below". page starts at 1; limit defaults to 100 and is
-        capped at 1000 by the API.
+        Get Floating Capacity period's worstIntervalStartUtc. page starts at 1;
+        limit defaults to 100 and is capped at 1000 by the API.
+
+        min_utilization_percent is an inclusive minimum percentage of floating
+        seats used. Zero includes tracked licenses with a positive limit even
+        when no seats are in use. Values above 100 select overuse. Supply
+        capacity_mode ("exceeded" or "below") to apply both filters. Omitting
+        both filters defaults to "exceeded".
 
         Returns (report, message), or (None, message) on failure. report is the
         full dictionary with camelCase fields, including licenses, hasData,
@@ -815,12 +820,21 @@ class AI:
         More docs: https://app.cryptolens.io/docs/api/v3/GetFloatingCapacityLicenses
         """
 
-        return AI.__get_usage_analytics("ai/GetFloatingCapacityLicenses", None, token, {
+        params = {
             "ProductId": product_id,
             "IntervalStartUtc": interval_start_utc,
-            "CapacityMode": capacity_mode,
             "Page": page,
-            "Limit": limit})
+            "Limit": limit}
+
+        if capacity_mode is not None:
+            params["CapacityMode"] = capacity_mode
+        elif min_utilization_percent is None:
+            params["CapacityMode"] = "exceeded"
+
+        if min_utilization_percent is not None:
+            params["MinUtilizationPercent"] = min_utilization_percent
+
+        return AI.__get_usage_analytics("ai/GetFloatingCapacityLicenses", None, token, params)
 
     @staticmethod
     def get_floating_capacity_history(token, product_id, key_id=0, key="",
@@ -857,7 +871,8 @@ class AI:
 
     @staticmethod
     def get_expiring_licenses(token, product_id=0, window="7d", customer_id=None,
-                               include_blocked_licenses=False, page=1, limit=100):
+                               include_blocked_licenses=False, page=1, limit=100,
+                               last_seen_days=None):
         """
         Retrieve upcoming license expirations and a 7/14/30-day summary.
         Requires Usage Analytics permission. Returning customer names, company
@@ -869,12 +884,18 @@ class AI:
         customer_id=None omits the customer filter; otherwise supply a positive
         customer ID. Blocked licenses are excluded unless
         include_blocked_licenses=True. page starts at 1; limit defaults to 100
-        and is capped at 1000 by the API.
+        and is capped at 1000 by the API. Set last_seen_days (1 to 36500) to
+        return licenses whose last recorded API activity was more than that
+        many days ago.
 
         Returns (report, message), or (None, message) on failure. report is the
         full dictionary with camelCase fields, including licenses, summary,
         expiresBeforeUtc, page, limit, total, returned, and generatedUtc.
-        The summary respects the filters but is independent of window and page.
+        The summary is independent of window, page, limit and last_seen_days.
+        With last_seen_days, total counts candidates before activity filtering.
+        pageActivity.noRecordedActivity counts licenses with no recorded activity.
+        Follow report["pageActivity"]["nextPage"] until it is None, even when
+        a page has no matching licenses.
 
         More docs: https://app.cryptolens.io/docs/api/v3/GetExpiringLicenses
         """
@@ -888,6 +909,8 @@ class AI:
 
         if customer_id is not None:
             params["CustomerId"] = customer_id
+        if last_seen_days is not None:
+            params["LastSeenDays"] = last_seen_days
 
         return AI.__get_usage_analytics("ai/GetExpiringLicenses", None, token, params)
 

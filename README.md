@@ -230,6 +230,11 @@ Available usage analytics methods:
 * `AI.get_key_devices`
 * `AI.get_license_activity_buckets`
 
+The following license reports return `(report, message)`, with the license rows and pagination details in the `report` dictionary.
+
+* `AI.get_floating_capacity_licenses(token, product_id, interval_start_utc, min_utilization_percent=90)` finds licenses using at least 90% of their floating seats. Supply the start of a 30-minute UTC interval in Unix seconds. Omit `capacity_mode` to include licenses below, at, and above their seat limit.
+* `AI.get_expiring_licenses(token, window="90d", last_seen_days=30)` finds licenses expiring in the next 90 days whose last recorded API activity was more than 30 days ago. Follow `report["pageActivity"]["nextPage"]` until it is `None`, even if a page has no matches.
+
 ### License server or custom endpoint
 
 To forward requests to a local license server or a different API, you can set it using the `server_address` in HelperMethods, i.e.,
