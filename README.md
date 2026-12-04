@@ -296,8 +296,10 @@ Please note that this requires `certifi` package to be installed.
 An alternative is to run script in their environment that should fix the issue. You can read more about it in this thread: https://github.com/Cryptolens/cryptolens-python/issues/65
 
 ##### Summary
-The key takeaway is that it is better to address the issue with missing CA on the user side, since this issue will typically be user-specific. If that is not possible, you can use the code above to manually set the path to CA files. Although we have mentioned turning off SSL verification temporarily, it should not be used in production. `Key.activate` takes care of signature verification internally, but some other methods do not. 
+The key takeaway is that it is better to address the issue with missing CA on the user side, since this issue will typically be user-specific. If that is not possible, you can use the code above to manually set the path to CA files. Although we have mentioned turning off SSL verification temporarily, it should not be used in production. `Key.activate` takes care of signature verification internally, but some other methods do not.
 
+## Devolens License Server ML-DSA pilot
 
+Install the optional `licensing[mldsa]` extra and import `licensing.mldsa`. Use `activate` or `get_key` to obtain the response. Save it for offline use and call `verify` with the pinned server public key as PEM bytes, expected product ID and license key.
 
-
+Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
