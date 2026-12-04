@@ -2,7 +2,6 @@ from setuptools import setup
 
 setup(
   name = 'licensing',         # How you named your package folder (MyLib)
-  extras_require={"mldsa": ["cryptography>=48"]},
   packages = ['licensing'],   # Chose the same as "name"
   version = '0.56',      # Start with a small number and increase it with every change you make
   license='MIT',        # Chose a license from here: https://help.github.com/articles/licensing-a-repository

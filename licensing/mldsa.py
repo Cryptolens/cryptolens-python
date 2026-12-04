@@ -6,9 +6,14 @@ import json
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
+from . import _mldsa44
 from .internal import HelperMethods
 
 LICENSE_FORMAT = "MLDsaV1"
+
+# RFC 9881 SubjectPublicKeyInfo header for a 1312-byte ML-DSA-44 key
+# with absent algorithm parameters and zero unused bits.
+_ML_DSA_44_SPKI_HEADER = bytes.fromhex("30820532300b06096086480165030403110382052100")
 
 
 def verify(response_json, trusted_public_key_pem, product_id, license_key):
@@ -16,34 +21,27 @@ def verify(response_json, trusted_public_key_pem, product_id, license_key):
 
     The application must enforce its own machine, lease and expiry rules.
     """
-    try:
-        from cryptography.exceptions import InvalidSignature
-        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PublicKey
-        from cryptography.hazmat.primitives.serialization import (
-            Encoding, PublicFormat, load_pem_public_key,
-        )
-    except ImportError as error:
-        raise RuntimeError("ML-DSA verification requires the licensing[mldsa] extra.") from error
-
-    response = json.loads(response_json)
+    response = json.loads(response_json, object_pairs_hook=_unique_members)
+    if not isinstance(response, dict):
+        raise ValueError("The License Server response must be an object.")
     if type(response.get("result")) is not int or response["result"] != 0:
         raise ValueError(response.get("message") or "The License Server request failed.")
-    if not response.get("signedPayload") or not response.get("signature"):
+    encoded_payload = response.get("signedPayload")
+    encoded_signature = response.get("signature")
+    if (not isinstance(encoded_payload, str) or not encoded_payload
+            or not isinstance(encoded_signature, str) or not encoded_signature):
         raise ValueError("The response does not contain an ML-DSA license.")
 
-    signed_bytes = base64.b64decode(response["signedPayload"], validate=True)
-    signature = base64.b64decode(response["signature"], validate=True)
-    public_key = load_pem_public_key(trusted_public_key_pem)
-    if not isinstance(public_key, MLDSA44PublicKey):
-        raise ValueError("A trusted ML-DSA-44 public key is required.")
+    signed_bytes = base64.b64decode(encoded_payload, validate=True)
+    signature = base64.b64decode(encoded_signature, validate=True)
+    public_key_der = _read_public_key(trusted_public_key_pem)
+    public_key = public_key_der[len(_ML_DSA_44_SPKI_HEADER):]
+    if not _mldsa44.verify(public_key, signed_bytes, signature):
+        raise ValueError("The ML-DSA signature is invalid.")
 
-    try:
-        public_key.verify(signature, signed_bytes)
-    except InvalidSignature as error:
-        raise ValueError("The ML-DSA signature is invalid.") from error
-
-    public_key_der = public_key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
     signed = json.loads(signed_bytes.decode("utf-8"), object_pairs_hook=_unique_members)
+    if not isinstance(signed, dict):
+        raise ValueError("The signed license payload must be an object.")
     claims = signed.get("license")
     if (signed.get("format") != LICENSE_FORMAT or signed.get("algorithm") != "ML-DSA-44"
             or signed.get("keyId") != hashlib.sha256(public_key_der).hexdigest()
@@ -84,10 +82,25 @@ def _request(server_url, method, token, product_id, license_key, parameters):
         return error.read().decode("utf-8")
 
 
+def _read_public_key(pem):
+    if not isinstance(pem, (bytes, bytearray, memoryview)):
+        raise ValueError("A trusted ML-DSA-44 public key in PEM format is required.")
+    lines = bytes(pem).strip().splitlines()
+    if (len(lines) < 3 or lines[0] != b"-----BEGIN PUBLIC KEY-----"
+            or lines[-1] != b"-----END PUBLIC KEY-----"):
+        raise ValueError("A trusted ML-DSA-44 public key in PEM format is required.")
+
+    der = base64.b64decode(b"".join(line.strip() for line in lines[1:-1]), validate=True)
+    if (len(der) != len(_ML_DSA_44_SPKI_HEADER) + _mldsa44.PUBLIC_KEY_BYTES
+            or not der.startswith(_ML_DSA_44_SPKI_HEADER)):
+        raise ValueError("A trusted ML-DSA-44 public key is required.")
+    return der
+
+
 def _unique_members(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("Duplicate member in signed license data.")
+            raise ValueError("Duplicate member in license data.")
         result[key] = value
     return result
