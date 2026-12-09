@@ -3,9 +3,6 @@
 import base64
 import hashlib
 import json
-import secrets
-import time
-from urllib.parse import urlencode
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
@@ -95,106 +92,6 @@ def get_hosted_key(token, trusted_publisher_key_pem, product_id, license_key):
     """Retrieve and verify a hosted license without activating a device."""
     response = get_key(_HOSTED_API, token, product_id, license_key)
     return verify(response, trusted_publisher_key_pem, product_id, license_key)
-
-
-def begin_delegated_login(parent_token, machine_code, app_name, expires):
-    """Return an approval URL and a function to redeem it after browser approval.
-
-    Redeeming returns None while approval is pending. Signing requires the
-    optional cryptography package with ML-DSA-44 support.
-    """
-    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PrivateKey
-    from threading import Lock
-
-    token_id = int(json.loads(base64.b64decode(parent_token, validate=True))[0])
-    if not 0 < token_id <= 2147483647 or not machine_code or not app_name or type(expires) is not int or expires <= 0:
-        raise ValueError("Invalid delegated authorization settings.")
-    private_key = MLDSA44PrivateKey.generate()
-    authorization_token = _b64(secrets.token_bytes(30))
-    approval_url = "https://app.cryptolens.io/User/AuthorizeApp?" + urlencode({
-        "Algorithm": 1, "TokenId": token_id, "MachineCode": machine_code, "VendorAppName": app_name,
-        "Expires": expires, "PublicKey": _b64(private_key.public_key().public_bytes_raw()),
-        "AuthorizationToken": authorization_token, "Scope": json.dumps({"GetLicenseKeys": True}),
-    })
-    lock = Lock()
-    consumed = False
-
-    def complete():
-        nonlocal consumed
-        with lock:
-            if consumed:
-                raise ValueError("The authorization approval was already used.")
-            response = json.loads(_delegated_request("auth/GetChallenge", parent_token, {
-                "AuthorizationToken": authorization_token,
-            }), object_pairs_hook=_unique_members)
-            if response.get("result") == 1 and response.get("message") == "The authorization request could not be found.":
-                return None
-            if response.get("result") != 0 or response.get("algorithm") != 1:
-                raise ValueError("Invalid ML-DSA approval challenge.")
-            challenge = base64.b64decode(response.get("challenge", ""), validate=True)
-            if len(challenge) != 30:
-                raise ValueError("Invalid ML-DSA approval challenge.")
-
-            date = int(time.time())
-            proof = private_key.sign(challenge + date.to_bytes(8, "little", signed=True),
-                                     context=b"DevolensDelegatedAccessTokenV1")
-            result = json.loads(_delegated_request("auth/GetToken", parent_token, {
-                "AuthorizationToken": authorization_token, "Date": date, "SignedChallenge": _b64(proof),
-            }), object_pairs_hook=_unique_members)
-            if result.get("result") != 0 or not isinstance(result.get("token"), str) or not result["token"]:
-                raise ValueError("Delegated authorization failed.")
-            consumed = True
-            return result["token"]
-
-    return approval_url, complete
-
-
-def verify_delegated_licenses(response_json, trusted_publisher_key_pem, machine_code):
-    """Verify the publisher, freshness and machine binding of a delegated collection."""
-    claims = _verify_envelope(response_json, trusted_publisher_key_pem, "MLDsaLicenseKeysV1")
-    date = claims.get("signDate")
-    now = int(time.time())
-    machines = claims.get("activatedMachineCodes")
-    licenses = claims.get("licenses")
-    if (type(date) is not int or not now - 300 <= date <= now + 30
-            or not isinstance(machines, list) or not all(isinstance(code, str) for code in machines)
-            or (machines and machine_code not in machines) or not isinstance(licenses, list)):
-        raise ValueError("Invalid or unauthorized signed license collection.")
-    for license in licenses:
-        if (not isinstance(license, dict) or type(license.get("ProductId")) is not int or license["ProductId"] <= 0
-                or not isinstance(license.get("Key"), str) or not license["Key"].strip()):
-            raise ValueError("Invalid license identity in the signed collection.")
-    return licenses
-
-
-def get_delegated_licenses(token, trusted_publisher_key_pem, machine_code):
-    """Retrieve the licenses authorized for a device and verify the signed collection."""
-    response = _delegated_request("user/GetLicenseKeys", token, {
-        "MachineCode": machine_code, "LicenseFormat": LICENSE_FORMAT,
-    })
-    return verify_delegated_licenses(response, trusted_publisher_key_pem, machine_code)
-
-
-def _b64(value):
-    return base64.b64encode(value).decode("ascii")
-
-
-def _delegated_request(endpoint, token, parameters):
-    from urllib.request import build_opener, HTTPRedirectHandler, Request
-
-    class NoRedirect(HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
-
-    data = urlencode({**parameters, "token": token}).encode("ascii")
-    request = Request(_HOSTED_API + "/api/" + endpoint, data=data,
-                      headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
-    with build_opener(NoRedirect()).open(request, timeout=15) as response:
-        limit = 8 * 1024 * 1024
-        body = response.read(limit + 1)
-        if len(body) > limit:
-            raise ValueError("The delegated response exceeds 8 MiB.")
-        return body.decode("utf-8")
 
 
 def _request(server_url, method, token, product_id, license_key, parameters):

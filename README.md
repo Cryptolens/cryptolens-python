@@ -316,13 +316,6 @@ Call `mldsa.verify_activation_file` with the downloaded `.skm` path, the trusted
 
 For a response signed by a local License Server, use `mldsa.verify` with the trusted License Server response public key. If the server forwards a hosted response, verify it with the trusted publisher public key. Apply the application's expiry, machine, and lease rules to the authenticated claims.
 
-## ML-DSA delegated login
-
-Install `cryptography>=47` for context-bound signing. Call `licensing.mldsa.begin_delegated_login(parent_token, machine_code, app_name, expires)` to get an approval URL and a completion function. Open the URL in the user's browser. The completion function returns `None` while approval is pending. Pass the resulting token, the pinned publisher public key as PEM bytes, and the machine code to `get_delegated_licenses`.
-
-Use a parent token authorized for delegated login. The approval opens in the user's browser, and only the requested GetLicenseKeys scope is included. The verified collection covers the license claims, authorized machines, and signing time. Existing RSA licensing calls keep their current behavior.
-
-
 ## ML-KEM offline usage uploads
 
 Install `cryptography` with ML-KEM support. Import `create_upload` and `upload_values` from `licensing.offline_usage_mlkem`. Call `create_upload(public_key_pem_bytes, product_id, license_key, batch_id, [(123, 2)])`, then `upload_values(token, upload)`.
