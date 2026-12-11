@@ -296,8 +296,40 @@ Please note that this requires `certifi` package to be installed.
 An alternative is to run script in their environment that should fix the issue. You can read more about it in this thread: https://github.com/Cryptolens/cryptolens-python/issues/65
 
 ##### Summary
-The key takeaway is that it is better to address the issue with missing CA on the user side, since this issue will typically be user-specific. If that is not possible, you can use the code above to manually set the path to CA files. Although we have mentioned turning off SSL verification temporarily, it should not be used in production. `Key.activate` takes care of signature verification internally, but some other methods do not. 
+The key takeaway is that it is better to address the issue with missing CA on the user side, since this issue will typically be user-specific. If that is not possible, you can use the code above to manually set the path to CA files. Although we have mentioned turning off SSL verification temporarily, it should not be used in production. `Key.activate` takes care of signature verification internally, but some other methods do not.
 
+## Devolens License Server ML-DSA pilot
 
+Install `licensing` and import `licensing.mldsa`. ML-DSA verification uses the Python 3.6+ standard library and requires no additional packages. Use `activate` or `get_key` to obtain the response. Save it for offline use and call `verify` with the pinned server public key as PEM bytes, expected product ID and license key.
 
+Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
 
+## Hosted ML-DSA licenses
+
+Use `licensing.mldsa.activate_hosted(token, publisher_key_pem, product_id, license_key, machine_code)` and `licensing.mldsa.get_hosted_key(token, publisher_key_pem, product_id, license_key)`.
+
+These methods send `LicenseFormat=MLDsaV1` to `https://api.cryptolens.io` and verify the response using your trusted publisher public key before returning claims. Use GetKey to retrieve license state without activating a device. Your application still applies its license policy to the verified claims.
+
+## Choose the signature algorithm in configuration
+
+The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
+
+The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `server_url` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
+
+```python
+import os
+from licensing.configured import KeyClient
+from licensing.methods import Helpers
+
+client = KeyClient(os.environ["DEVOLENS_PUBLIC_KEY"], signature_algorithm="ml-dsa-44")
+token = os.environ["DEVOLENS_TOKEN"]
+key = os.environ["DEVOLENS_LICENSE_KEY"]
+claims = client.activate(token, 1234, key, Helpers.GetMachineCode(v=2))
+current = client.get_key(token, 1234, key)
+```
+
+### Verifying ML-DSA activation files
+
+Call `mldsa.verify_activation_file` with the downloaded `.skm` path, the trusted publisher public key in SubjectPublicKeyInfo PEM, the expected product ID, and the expected license key. The file loader accepts files up to 8 MiB and returns the verified license claims.
+
+For a response signed by a local License Server, use `mldsa.verify` with the trusted License Server response public key. If the server forwards a hosted response, verify it with the trusted publisher public key. Apply the application's expiry, machine, and lease rules to the authenticated claims.

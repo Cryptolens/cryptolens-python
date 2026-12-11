@@ -145,7 +145,7 @@ class HelperMethods:
         return int.from_bytes(base64.b64decode((string)), byteorder='big')
     
     @staticmethod
-    def send_request(method, params):
+    def send_request(method, params, server_address=None):
         """
         Send a POST request to method in the Web API with the specified
         params and return the response string.
@@ -154,8 +154,10 @@ class HelperMethods:
             params: a dictionary of parameters
         """
         
+        server_address = server_address or HelperMethods.server_address
+
         if HelperMethods.verify_SSL:
-            req = urllib.request.Request(HelperMethods.server_address + method, \
+            req = urllib.request.Request(server_address + method, \
                                       urllib.parse.urlencode(params)\
                                       .encode("utf-8"))
             
@@ -174,7 +176,7 @@ class HelperMethods:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
             
-            return urllib.request.urlopen(HelperMethods.server_address + method, \
+            return urllib.request.urlopen(server_address + method, \
                                       urllib.parse.urlencode(params)\
                                       .encode("utf-8"), context=ctx).read().decode("utf-8")
             
