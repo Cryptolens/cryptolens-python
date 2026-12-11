@@ -112,14 +112,19 @@ def _request(server_url, method, token, product_id, license_key, parameters):
 
 
 def _read_public_key(pem):
+    if isinstance(pem, str):
+        pem = pem.encode("ascii")
     if not isinstance(pem, (bytes, bytearray, memoryview)):
-        raise ValueError("A trusted ML-DSA-44 public key in PEM format is required.")
-    lines = bytes(pem).strip().splitlines()
-    if (len(lines) < 3 or lines[0] != b"-----BEGIN PUBLIC KEY-----"
-            or lines[-1] != b"-----END PUBLIC KEY-----"):
-        raise ValueError("A trusted ML-DSA-44 public key in PEM format is required.")
+        raise ValueError("A trusted ML-DSA-44 public key is required.")
 
-    der = base64.b64decode(b"".join(line.strip() for line in lines[1:-1]), validate=True)
+    encoded = bytes(pem).strip()
+    if encoded.startswith(b"-----BEGIN PUBLIC KEY-----"):
+        lines = encoded.splitlines()
+        if len(lines) < 3 or lines[-1] != b"-----END PUBLIC KEY-----":
+            raise ValueError("Invalid public key PEM.")
+        encoded = b"".join(line.strip() for line in lines[1:-1])
+
+    der = base64.b64decode(encoded, validate=True)
     if (len(der) != len(_ML_DSA_44_SPKI_HEADER) + _mldsa44.PUBLIC_KEY_BYTES
             or not der.startswith(_ML_DSA_44_SPKI_HEADER)):
         raise ValueError("A trusted ML-DSA-44 public key is required.")

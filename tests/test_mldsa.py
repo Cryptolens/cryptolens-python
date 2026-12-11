@@ -20,6 +20,11 @@ class MlDsaLicenseTests(unittest.TestCase):
         self.assertEqual(claims["Key"], "BENCHMARK-1")
         self.assertEqual(claims["ActivatedMachines"][0]["Mid"], "benchmark-machine-0000")
 
+    def test_verifies_one_line_public_key_text(self):
+        compact_key = b"".join(self.public_key.splitlines()[1:-1]).decode("ascii")
+        claims = mldsa.verify(json.dumps(self.response), compact_key, 7, "BENCHMARK-1")
+        self.assertEqual(claims["Key"], "BENCHMARK-1")
+
     def test_rejects_modified_payload_or_signature(self):
         for name in ("signedPayload", "signature"):
             with self.subTest(field=name):
