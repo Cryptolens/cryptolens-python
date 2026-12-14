@@ -320,21 +320,20 @@ responses or dashboard activation files, with the key that signed the file.
 
 The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
 
-The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `server_url` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
+Replace the example strings with your trusted public key, access token, and license key, and set the product ID. For on-premises licensing, set `server_url` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
 
 The existing `Key` methods and `LicenseKey.load_from_string` select the algorithm from the trusted key. Use RSA XML for RSA or the PEM or one-line public key for ML-DSA-44. Check the returned license for `None` before using it. The offline loader verifies the signature. Compare the loaded license's product ID and key to the expected values.
 
 Call the operation you need. Activate can assign a device, GetKey reads the license, and loading a file works offline.
 
 ```python
-import os
 from pathlib import Path
 from licensing.methods import Helpers, Key
 from licensing.models import LicenseKey
 
-public_key = os.environ["DEVOLENS_PUBLIC_KEY"]
-token = os.environ["DEVOLENS_TOKEN"]
-key = os.environ["DEVOLENS_LICENSE_KEY"]
+public_key = "YOUR_ONE_LINE_ML_DSA_44_PUBLIC_KEY"
+token = "YOUR_ACTIVATE_AND_GET_KEY_ACCESS_TOKEN"
+key = "YOUR_LICENSE_KEY"
 product_id = 1234
 
 activated, activation_message = Key.activate(
