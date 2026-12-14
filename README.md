@@ -312,20 +312,38 @@ These methods send `LicenseFormat=MLDsaV1` to `https://api.cryptolens.io` and ve
 
 ## Choose the signature algorithm in configuration
 
+Existing code can also use `Key.activate(..., rsa_pub_key=public_key)` and
+`Key.get_key(..., rsa_pub_key=public_key)`. Supply RSA XML or an ML-DSA-44 PEM or
+one-line key. Both methods return the same `LicenseKey` object and message as
+before. Use `LicenseKey.load_from_string(public_key, saved_license)` for saved
+responses or dashboard activation files, with the key that signed the file.
+
 The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
 
 The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `server_url` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
 
+The existing `Key` methods and `LicenseKey.load_from_string` select the algorithm from the trusted key. Use RSA XML for RSA or the PEM or one-line public key for ML-DSA-44. Check the returned license for `None` before using it. The offline loader verifies the signature. Compare the loaded license's product ID and key to the expected values.
+
+Call the operation you need. Activate can assign a device, GetKey reads the license, and loading a file works offline.
+
 ```python
 import os
-from licensing.configured import KeyClient
-from licensing.methods import Helpers
+from pathlib import Path
+from licensing.methods import Helpers, Key
+from licensing.models import LicenseKey
 
-client = KeyClient(os.environ["DEVOLENS_PUBLIC_KEY"], signature_algorithm="ml-dsa-44")
+public_key = os.environ["DEVOLENS_PUBLIC_KEY"]
 token = os.environ["DEVOLENS_TOKEN"]
 key = os.environ["DEVOLENS_LICENSE_KEY"]
-claims = client.activate(token, 1234, key, Helpers.GetMachineCode(v=2))
-current = client.get_key(token, 1234, key)
+product_id = 1234
+
+activated, activation_message = Key.activate(
+    token, public_key, product_id, key, Helpers.GetMachineCode(v=2)
+)
+current, get_key_message = Key.get_key(token, public_key, product_id, key)
+loaded = LicenseKey.load_from_string(
+    public_key, Path("license.skm").read_text(encoding="utf-8")
+)
 ```
 
 ### Verifying ML-DSA activation files

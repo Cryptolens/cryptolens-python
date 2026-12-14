@@ -3,7 +3,12 @@ import json
 import unittest
 from pathlib import Path
 
+from unittest.mock import patch
+
 from licensing import mldsa
+from licensing.internal import HelperMethods
+from licensing.methods import Key
+from licensing.models import LicenseKey
 
 
 class MlDsaLicenseTests(unittest.TestCase):
@@ -66,3 +71,52 @@ class MlDsaLicenseTests(unittest.TestCase):
         response = '{"result":0,' + json.dumps(self.response)[1:]
         with self.assertRaisesRegex(ValueError, "Duplicate member"):
             mldsa.verify(response, self.public_key, 7, "BENCHMARK-1")
+
+
+class LegacyKeySigningTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixtures = Path(__file__).with_name("fixtures")
+        cls.rsa = json.loads((fixtures / "rsa_legacy_license.json").read_text(encoding="utf-8"))
+        cls.ml = json.loads((fixtures / "mldsa44_license.json").read_text(encoding="utf-8"))
+
+    def test_existing_online_methods_and_offline_loader_use_both_signatures(self):
+        for fixture, format_name in ((self.rsa, None), (self.ml, "MLDsaV1")):
+            keys = [fixture["publicKey"]]
+            if format_name:
+                keys.append("".join(keys[0].splitlines()[1:-1]))
+            for key in keys:
+                for method in (Key.activate, Key.get_key):
+                    with self.subTest(format_name=format_name, method=method.__name__):
+                        envelope = fixture["response"]
+                        options = {"machine_code": "benchmark-machine-0000", "max_overdraft": 1,
+                                   "friendly_name": "Test device"} if method == Key.activate else {}
+                        with patch.object(HelperMethods, "send_request", return_value=json.dumps(envelope)) as request:
+                            license_key, message = method(
+                                token="test", rsa_pub_key=key, product_id=7, key="BENCHMARK-1",
+                                floating_time_interval=60, **options)
+                        self.assertIsNotNone(license_key, message)
+                        self.assertEqual(license_key.product_id, 7)
+                        self.assertEqual(license_key.activated_machines[0].Mid, "benchmark-machine-0000")
+                        fields = request.call_args.args[1]
+                        self.assertEqual(fields.get("LicenseFormat"), format_name)
+                        self.assertEqual(fields["FloatingTimeInterval"], 60)
+                        if method == Key.activate:
+                            self.assertEqual(fields["MaxOverdraft"], 1)
+                            self.assertEqual(fields["FriendlyName"], "Test device")
+                        saved = license_key.save_as_string()
+                        self.assertEqual(json.loads(saved)["signature"], envelope["signature"])
+                        self.assertEqual(LicenseKey.load_from_string(key, saved).key, "BENCHMARK-1")
+
+    def test_offline_loader_rejects_mismatched_keys_and_modified_payload(self):
+        self.assertIsNone(LicenseKey.load_from_string(self.rsa["publicKey"], json.dumps(self.ml["response"])))
+        self.assertIsNone(LicenseKey.load_from_string(self.ml["publicKey"], json.dumps(self.rsa["response"])))
+        response = dict(self.ml["response"])
+        payload = base64.b64decode(response["signedPayload"])
+        response["signedPayload"] = base64.b64encode(payload + b" ").decode()
+        self.assertIsNone(LicenseKey.load_from_string(self.ml["publicKey"], json.dumps(response)))
+
+    def test_bad_key_is_rejected_before_an_activation_request(self):
+        with patch.object(HelperMethods, "send_request") as request:
+            self.assertIsNone(Key.activate("test", "invalid", 7, "BENCHMARK-1", "machine")[0])
+        request.assert_not_called()

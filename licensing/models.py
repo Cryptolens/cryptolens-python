@@ -82,29 +82,47 @@ class LicenseKey:
             raise ValueError("The response did not contain any license key object since it was unsuccessful. Message '{0}'.".format(response.message))
         
         obj = json.loads(base64.b64decode(response.license_key).decode('utf-8'))
-        
+        return LicenseKey._from_claims(obj, response)
+
+    @staticmethod
+    def _from_claims(obj, response, mldsa=False):
+        if mldsa:
+            obj = dict(obj)
+            # Field restrictions can omit claims. Never invent values for them.
+            for field in ("ID", "Created", "Expires", "Period", "F1", "F2", "F3", "F4", "F5", "F6",
+                          "F7", "F8", "Notes", "Block", "GlobalId", "Customer", "ActivatedMachines",
+                          "TrialActivation", "MaxNoOfMachines", "AllowedMachines", "DataObjects", "SignDate"):
+                obj.setdefault(field, None)
+
+        def as_date(value):
+            if mldsa and value is None:
+                return None
+            return datetime.datetime.fromtimestamp(value)
+
         reseller = None
         
         if "Reseller" in obj and obj["Reseller"] != None:
             reseller = Reseller(**obj["Reseller"])
 
         try:
-            datetime.datetime.fromtimestamp(obj["Expires"])
+            as_date(obj["Expires"])
         except: 
             raise ValueError("The expiration date cannot be converted to a datetime object. Please try setting the period to a lower value. Read more: https://github.com/Cryptolens/cryptolens-python/tree/master#the-expiration-date-cannot-be-converted-to-a-datetime-object-please-try-setting-the-period-to-a-lower-value")
 
-        return LicenseKey(obj["ProductId"], obj["ID"], obj["Key"], datetime.datetime.fromtimestamp(obj["Created"]),\
-                          datetime.datetime.fromtimestamp(obj["Expires"]), obj["Period"], obj["F1"], obj["F2"], \
+        return LicenseKey(obj["ProductId"], obj["ID"], obj["Key"], as_date(obj["Created"]),\
+                          as_date(obj["Expires"]), obj["Period"], obj["F1"], obj["F2"], \
                           obj["F3"], obj["F4"],obj["F5"],obj["F6"], obj["F7"], \
                           obj["F8"], obj["Notes"], obj["Block"], obj["GlobalId"],\
-                          obj["Customer"], LicenseKey.__load_activated_machines(obj["ActivatedMachines"]), obj["TrialActivation"], \
+                          obj["Customer"], LicenseKey.__load_activated_machines(obj["ActivatedMachines"], mldsa), obj["TrialActivation"], \
                           obj["MaxNoOfMachines"], obj["AllowedMachines"], obj["DataObjects"], \
-                          datetime.datetime.fromtimestamp(obj["SignDate"]),reseller, response)
+                          as_date(obj["SignDate"]),reseller, response)
         
     def save_as_string(self):
         """
         Save the license as a string that can later be read by load_from_string.
         """
+        if isinstance(self.raw_response, (str, bytes)):
+            return self.raw_response.decode("utf-8") if isinstance(self.raw_response, bytes) else self.raw_response
         res = copy.copy(self.raw_response.__dict__)
         res["licenseKey"] = res["license_key"]
         res.pop("license_key", None)
@@ -123,6 +141,22 @@ class LicenseKey:
         days have passed since the last activation.
         """
         
+        from licensing import mldsa
+
+        if not mldsa._uses_legacy_rsa(rsa_pub_key):
+            try:
+                signed = mldsa._verified_claims(string, rsa_pub_key)
+                if signature_expiration_interval > 0:
+                    timestamp = signed["license"].get("SignDate")
+                    if type(timestamp) is not int:
+                        return None
+                    signed_at = datetime.datetime.fromtimestamp(timestamp, datetime.timezone.utc)
+                    if signed_at + datetime.timedelta(days=signature_expiration_interval) < datetime.datetime.now(datetime.timezone.utc):
+                        return None
+                return LicenseKey._from_claims(signed["license"], string, mldsa=True)
+            except (ValueError, KeyError, TypeError, OverflowError, OSError):
+                return None
+
         response = Response("","","","")
         
         try:
@@ -154,7 +188,7 @@ class LicenseKey:
                 return None
       
     @staticmethod
-    def __load_activated_machines(obj):
+    def __load_activated_machines(obj, mldsa=False):
         
         if obj == None:
             return None
@@ -162,7 +196,11 @@ class LicenseKey:
         arr = []
         
         for item in obj:
-            arr.append(ActivatedMachine(**item))
+            if mldsa:
+                arr.append(ActivatedMachine(item.get("IP"), item["Mid"], item.get("Time"),
+                                            item.get("FriendlyName", ""), item.get("FloatingExpires", "")))
+            else:
+                arr.append(ActivatedMachine(**item))
         
         return arr
 
