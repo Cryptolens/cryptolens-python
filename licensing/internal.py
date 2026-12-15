@@ -11,13 +11,6 @@ import subprocess
 import os, os.path
 import ssl
 
-def _uses_legacy_rsa(public_key):
-    # Existing RSA callers supply XML. Selecting that path does not need ML-DSA.
-    if isinstance(public_key, str):
-        return public_key.lstrip().startswith("<")
-    return isinstance(public_key, bytes) and public_key.lstrip().startswith(b"<")
-
-
 def subprocess_args(include_stdout=True):
     if hasattr(subprocess, 'STARTUPINFO'):
         si = subprocess.STARTUPINFO()
