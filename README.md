@@ -298,11 +298,11 @@ An alternative is to run script in their environment that should fix the issue. 
 ##### Summary
 The key takeaway is that it is better to address the issue with missing CA on the user side, since this issue will typically be user-specific. If that is not possible, you can use the code above to manually set the path to CA files. Although we have mentioned turning off SSL verification temporarily, it should not be used in production. `Key.activate` takes care of signature verification internally, but some other methods do not.
 
-## Devolens License Server ML-DSA pilot
+## Using ML-DSA with the Devolens License Server
 
 Install `licensing` and import `licensing.mldsa`. ML-DSA verification uses the Python 3.6+ standard library and requires no additional packages. Use `activate` or `get_key` to obtain the response. Save it for offline use and call `verify` with the pinned server public key as PEM bytes, expected product ID and license key.
 
-Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
+To request an ML-DSA signature from the License Server, include `LicenseFormat=MLDsaV1` in the form data you send to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
 
 ## Hosted ML-DSA licenses
 
