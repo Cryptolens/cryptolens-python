@@ -8,7 +8,7 @@ Created on Thu Jan 24 08:06:39 2019
 import platform
 import uuid
 import sys
-from licensing.internal import HelperMethods, _uses_legacy_rsa
+from licensing.internal import HelperMethods
 from licensing.models import *
 import json
 from urllib.error import URLError, HTTPError
@@ -53,7 +53,8 @@ class Key:
         The rsa_pub_key argument accepts RSA XML or an ML-DSA public key (PEM or Base64).
         More docs: https://app.cryptolens.io/docs/api/v3/Activate
         """
-        if not _uses_legacy_rsa(rsa_pub_key):
+        pubkey = RSAPublicKey._try_from_string(rsa_pub_key)
+        if pubkey is None:
             return _signed_key_request("key/activate", token, rsa_pub_key, product_id, key, {
                 "MachineCode": machine_code, "FieldsToReturn": fields_to_return, "metadata": metadata,
                 "FloatingTimeInterval": floating_time_interval, "MaxOverdraft": max_overdraft,
@@ -82,8 +83,6 @@ class Key:
         except Exception:
             return (None, "Could not contact the server.")
         
-        pubkey = RSAPublicKey.from_string(rsa_pub_key)
-    
         if response.result == 1:
             return (None, response.message)
         else:
@@ -121,7 +120,8 @@ class Key:
         The rsa_pub_key argument accepts RSA XML or an ML-DSA public key (PEM or Base64).
         More docs: https://app.cryptolens.io/docs/api/v3/GetKey
         """
-        if not _uses_legacy_rsa(rsa_pub_key):
+        pubkey = RSAPublicKey._try_from_string(rsa_pub_key)
+        if pubkey is None:
             return _signed_key_request("key/getkey", token, rsa_pub_key, product_id, key, {
                 "FieldsToReturn": fields_to_return, "metadata": metadata,
                 "FloatingTimeInterval": floating_time_interval,
@@ -146,8 +146,6 @@ class Key:
         except Exception:
             return (None, "Could not contact the server.")
         
-        pubkey = RSAPublicKey.from_string(rsa_pub_key)
-    
         if response.result == 1:
             return (None, response.message)
         else:

@@ -11,7 +11,7 @@ import datetime
 import copy
 import time
 
-from licensing.internal import HelperMethods, _uses_legacy_rsa
+from licensing.internal import HelperMethods
 
 class ActivatedMachine:
     def __init__(self, IP, Mid, Time, FriendlyName="", FloatingExpires = ""):
@@ -141,7 +141,8 @@ class LicenseKey:
         days have passed since the last activation.
         """
         
-        if not _uses_legacy_rsa(rsa_pub_key):
+        pubKey = RSAPublicKey._try_from_string(rsa_pub_key)
+        if pubKey is None:
             try:
                 from licensing import mldsa
 
@@ -168,7 +169,6 @@ class LicenseKey:
             return None
         else:
             try:
-                pubKey = RSAPublicKey.from_string(rsa_pub_key)
                 if HelperMethods.verify_signature(response, pubKey):
                     
                     licenseKey = LicenseKey.from_response(response)
@@ -259,4 +259,11 @@ class RSAPublicKey:
         """
         rsaKey = xml.etree.ElementTree.fromstring(rsaPubKeyString)
         return RSAPublicKey(rsaKey.find('Modulus').text, rsaKey.find('Exponent').text)
-        
+
+    @staticmethod
+    def _try_from_string(public_key):
+        # Let the XML parser handle BOMs and encodings before considering ML-DSA.
+        try:
+            return RSAPublicKey.from_string(public_key)
+        except (xml.etree.ElementTree.ParseError, AttributeError, LookupError, TypeError, ValueError):
+            return None
