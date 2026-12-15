@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from licensing import mldsa
+from licensing.configured import KeyClient
 from licensing.internal import HelperMethods
 from licensing.methods import Key
 from licensing.models import LicenseKey
@@ -24,6 +25,13 @@ class MlDsaLicenseTests(unittest.TestCase):
         self.assertEqual(claims["ProductId"], 7)
         self.assertEqual(claims["Key"], "BENCHMARK-1")
         self.assertEqual(claims["ActivatedMachines"][0]["Mid"], "benchmark-machine-0000")
+
+    def test_configured_client_verifies_mldsa_activate_and_get_key(self):
+        client = KeyClient(self.public_key, signature_algorithm="ml-dsa-44", server_url="http://localhost:8080")
+        with patch.object(HelperMethods, "send_request", return_value=json.dumps(self.response)) as request:
+            self.assertEqual(client.activate("test", 7, "BENCHMARK-1", "benchmark-machine-0000")["Key"], "BENCHMARK-1")
+            self.assertEqual(client.get_key("test", 7, "BENCHMARK-1")["Key"], "BENCHMARK-1")
+            self.assertEqual([call[0][1]["LicenseFormat"] for call in request.call_args_list], ["MLDsaV1", "MLDsaV1"])
 
     def test_verifies_one_line_public_key_text(self):
         compact_key = b"".join(self.public_key.splitlines()[1:-1]).decode("ascii")
@@ -98,7 +106,7 @@ class LegacyKeySigningTests(unittest.TestCase):
                         self.assertIsNotNone(license_key, message)
                         self.assertEqual(license_key.product_id, 7)
                         self.assertEqual(license_key.activated_machines[0].Mid, "benchmark-machine-0000")
-                        fields = request.call_args.args[1]
+                        fields = request.call_args[0][1]
                         self.assertEqual(fields.get("LicenseFormat"), format_name)
                         self.assertEqual(fields["FloatingTimeInterval"], 60)
                         if method == Key.activate:

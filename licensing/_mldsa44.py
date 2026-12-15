@@ -1,7 +1,11 @@
 """Verification-only FIPS 204 ML-DSA-44 primitive for public inputs."""
 
-from hashlib import shake_128, shake_256
 from hmac import compare_digest
+
+try:
+    from hashlib import shake_128, shake_256
+except ImportError:
+    raise ImportError("ML-DSA-44 requires Python 3.6 or newer with hashlib SHAKE support.") from None
 
 
 PUBLIC_KEY_BYTES = 1312

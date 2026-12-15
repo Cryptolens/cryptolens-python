@@ -30,13 +30,6 @@ def _signing_profile(der):
     raise ValueError("A trusted ML-DSA-44 public key is required.")
 
 
-def _uses_legacy_rsa(public_key):
-    # Existing RSA callers supply XML. Preserve their current verification path.
-    if isinstance(public_key, str):
-        return public_key.lstrip().startswith("<")
-    return isinstance(public_key, bytes) and public_key.lstrip().startswith(b"<")
-
-
 def verify(response_json, trusted_public_key_pem, product_id, license_key):
     """Verify a saved response and return its signed license claims.
 

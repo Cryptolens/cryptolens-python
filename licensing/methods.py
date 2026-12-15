@@ -8,14 +8,15 @@ Created on Thu Jan 24 08:06:39 2019
 import platform
 import uuid
 import sys
-from licensing import mldsa
-from licensing.internal import HelperMethods
+from licensing.internal import HelperMethods, _uses_legacy_rsa
 from licensing.models import *
 import json
 from urllib.error import URLError, HTTPError
 
 def _signed_key_request(method, token, public_key, product_id, key, parameters, return_metadata=False):
     try:
+        from licensing import mldsa
+
         _, license_format, _, _ = mldsa._signing_profile(mldsa._read_public_key(public_key))
         if type(product_id) is not int or not isinstance(key, str):
             raise ValueError("A product ID and license key are required.")
@@ -29,7 +30,7 @@ def _signed_key_request(method, token, public_key, product_id, key, parameters, 
         return (license_key, message)
     except URLError as error:
         return (None, "Could not contact the server. Error message: " + str(error))
-    except (ValueError, KeyError, TypeError, OverflowError, OSError) as error:
+    except (ImportError, ValueError, KeyError, TypeError, OverflowError, OSError) as error:
         return (None, str(error))
 
 
@@ -52,7 +53,7 @@ class Key:
         The rsa_pub_key argument accepts RSA XML or an ML-DSA public key (PEM or Base64).
         More docs: https://app.cryptolens.io/docs/api/v3/Activate
         """
-        if not mldsa._uses_legacy_rsa(rsa_pub_key):
+        if not _uses_legacy_rsa(rsa_pub_key):
             return _signed_key_request("key/activate", token, rsa_pub_key, product_id, key, {
                 "MachineCode": machine_code, "FieldsToReturn": fields_to_return, "metadata": metadata,
                 "FloatingTimeInterval": floating_time_interval, "MaxOverdraft": max_overdraft,
@@ -120,7 +121,7 @@ class Key:
         The rsa_pub_key argument accepts RSA XML or an ML-DSA public key (PEM or Base64).
         More docs: https://app.cryptolens.io/docs/api/v3/GetKey
         """
-        if not mldsa._uses_legacy_rsa(rsa_pub_key):
+        if not _uses_legacy_rsa(rsa_pub_key):
             return _signed_key_request("key/getkey", token, rsa_pub_key, product_id, key, {
                 "FieldsToReturn": fields_to_return, "metadata": metadata,
                 "FloatingTimeInterval": floating_time_interval,

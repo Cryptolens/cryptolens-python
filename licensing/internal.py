@@ -11,6 +11,13 @@ import subprocess
 import os, os.path
 import ssl
 
+def _uses_legacy_rsa(public_key):
+    # Existing RSA callers supply XML. Selecting that path does not need ML-DSA.
+    if isinstance(public_key, str):
+        return public_key.lstrip().startswith("<")
+    return isinstance(public_key, bytes) and public_key.lstrip().startswith(b"<")
+
+
 def subprocess_args(include_stdout=True):
     if hasattr(subprocess, 'STARTUPINFO'):
         si = subprocess.STARTUPINFO()
@@ -184,7 +191,7 @@ class HelperMethods:
     def start_process_ps_v2():
         ps_args = "-Command (Get-CimInstance -Class Win32_ComputerSystemProduct).UUID"
         
-        cmd = ["powershell", *ps_args.split(" ")]  
+        cmd = ["powershell"] + ps_args.split(" ")
         
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
         out, err = proc.communicate(timeout=120)

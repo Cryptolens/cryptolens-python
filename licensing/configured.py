@@ -4,7 +4,6 @@ import base64
 import json
 from urllib.parse import urlsplit
 
-from . import mldsa
 from .internal import HelperMethods
 from .models import Response, RSAPublicKey
 
@@ -34,6 +33,8 @@ class KeyClient:
 
     def _request(self, method, token, product_id, license_key, parameters):
         if self._algorithm == "ml-dsa-44":
+            from . import mldsa
+
             response = mldsa._request(self._base_url, method, token, product_id, license_key, parameters)
             return mldsa.verify(response, self._public_key, product_id, license_key)
 
@@ -45,7 +46,7 @@ class KeyClient:
         if response.result != 0 or not HelperMethods.verify_signature(response, public_key):
             raise ValueError(response.message or "The RSA signature is invalid.")
 
-        claims = json.loads(base64.b64decode(response.license_key, validate=True))
+        claims = json.loads(base64.b64decode(response.license_key, validate=True).decode("utf-8"))
         if claims.get("ProductId") != product_id or claims.get("Key") != license_key:
             raise ValueError("The signed license claims do not match the request.")
         return claims

@@ -11,7 +11,7 @@ import datetime
 import copy
 import time
 
-from licensing.internal import HelperMethods
+from licensing.internal import HelperMethods, _uses_legacy_rsa
 
 class ActivatedMachine:
     def __init__(self, IP, Mid, Time, FriendlyName="", FloatingExpires = ""):
@@ -141,10 +141,10 @@ class LicenseKey:
         days have passed since the last activation.
         """
         
-        from licensing import mldsa
-
-        if not mldsa._uses_legacy_rsa(rsa_pub_key):
+        if not _uses_legacy_rsa(rsa_pub_key):
             try:
+                from licensing import mldsa
+
                 signed = mldsa._verified_claims(string, rsa_pub_key)
                 if signature_expiration_interval > 0:
                     timestamp = signed["license"].get("SignDate")
@@ -154,7 +154,7 @@ class LicenseKey:
                     if signed_at + datetime.timedelta(days=signature_expiration_interval) < datetime.datetime.now(datetime.timezone.utc):
                         return None
                 return LicenseKey._from_claims(signed["license"], string, mldsa=True)
-            except (ValueError, KeyError, TypeError, OverflowError, OSError):
+            except (ImportError, ValueError, KeyError, TypeError, OverflowError, OSError):
                 return None
 
         response = Response("","","","")
