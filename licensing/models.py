@@ -196,6 +196,10 @@ class LicenseKey:
         arr = []
         
         for item in obj:
+            # Restricted floating activations can include a null node-locked entry.
+            if item is None:
+                continue
+
             if mldsa:
                 arr.append(ActivatedMachine(item.get("IP"), item["Mid"], item.get("Time"),
                                             item.get("FriendlyName", ""), item.get("FloatingExpires", "")))

@@ -116,6 +116,40 @@ class LegacyKeySigningTests(unittest.TestCase):
                         self.assertEqual(json.loads(saved)["signature"], envelope["signature"])
                         self.assertEqual(LicenseKey.load_from_string(key, saved).key, "BENCHMARK-1")
 
+    def test_restricted_floating_activation_and_offline_reload(self):
+        # The signed list contains a null placeholder before the floating device.
+        path = Path(__file__).with_name("fixtures") / "restricted_floating.json"
+        fixtures = json.loads(path.read_text(encoding="utf-8"))
+        for algorithm, fixture in fixtures.items():
+            with self.subTest(algorithm=algorithm):
+                public_key = fixture["publicKey"]
+                response = fixture["response"]
+                with patch.object(HelperMethods, "send_request", return_value=json.dumps(response)):
+                    license_key, message = Key.activate(
+                        "test", public_key, 7, "BENCHMARK-1", "test-device",
+                        fields_to_return=263, floating_time_interval=60)
+
+                self.assertIsNotNone(license_key, message)
+                saved = license_key.save_as_string()
+                saved_response = json.loads(saved)
+                for field in ("signature", "signedPayload", "licenseKey"):
+                    if field in response:
+                        self.assertEqual(saved_response[field], response[field])
+
+                reloaded = LicenseKey.load_from_string(public_key, saved)
+                self.assertIsNotNone(reloaded)
+                for license_data in (license_key, reloaded):
+                    machines = license_data.activated_machines
+                    self.assertEqual(len(machines), 1)
+                    self.assertEqual(machines[0].Mid, "floating:test-device")
+                    self.assertEqual(machines[0].FloatingExpires, 1796000060)
+
+    def test_omitted_machine_list_stays_distinct_from_null_entries(self):
+        claims = {"ProductId": 7, "Key": "BENCHMARK-1"}
+        self.assertIsNone(LicenseKey._from_claims(claims, None, mldsa=True).activated_machines)
+        claims["ActivatedMachines"] = [None]
+        self.assertEqual(LicenseKey._from_claims(claims, None, mldsa=True).activated_machines, [])
+
     def test_offline_loader_rejects_mismatched_keys_and_modified_payload(self):
         self.assertIsNone(LicenseKey.load_from_string(self.rsa["publicKey"], json.dumps(self.ml["response"])))
         self.assertIsNone(LicenseKey.load_from_string(self.ml["publicKey"], json.dumps(self.rsa["response"])))
