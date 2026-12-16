@@ -8,10 +8,31 @@ Created on Thu Jan 24 08:06:39 2019
 import platform
 import uuid
 import sys
-from licensing.internal import HelperMethods
+from licensing.internal import HelperMethods, _accept_rsa_pub_key
 from licensing.models import *
 import json
 from urllib.error import URLError, HTTPError
+
+def _signed_key_request(method, token, public_key, product_id, key, parameters, return_metadata=False):
+    try:
+        from licensing import mldsa
+
+        _, license_format, _, _ = mldsa._signing_profile(mldsa._read_public_key(public_key))
+        if type(product_id) is not int or not isinstance(key, str):
+            raise ValueError("A product ID and license key are required.")
+        raw = mldsa._request(None, method, token, product_id, key,
+                             parameters, license_format)
+        signed = mldsa._verified_claims(raw, public_key, product_id, key)
+        license_key = LicenseKey._from_claims(signed["license"], raw, mldsa=True)
+        message = json.loads(raw).get("message", "")
+        if return_metadata:
+            return (license_key, message, signed.get("metadata", "Signature check for metadata object failed."))
+        return (license_key, message)
+    except URLError as error:
+        return (None, "Could not contact the server. Error message: " + str(error))
+    except (ImportError, ValueError, KeyError, TypeError, OverflowError, OSError) as error:
+        return (None, str(error))
+
 
 class Key:
     
@@ -20,7 +41,8 @@ class Key:
     """
     
     @staticmethod
-    def activate(token, rsa_pub_key, product_id, key, machine_code, fields_to_return = 0,\
+    @_accept_rsa_pub_key
+    def activate(token, public_key, product_id, key, machine_code, fields_to_return = 0,\
                  metadata = False, floating_time_interval = 0,\
                  max_overdraft = 0, friendly_name = None):
         
@@ -29,8 +51,17 @@ class Key:
         (LicenseKey, Message). If an error occurs, LicenseKey will be None. If
         everything went well, no message will be returned.
         
+        public_key accepts RSA XML or an ML-DSA public key (PEM or Base64).
+        The legacy keyword rsa_pub_key remains supported as an alias for public_key.
         More docs: https://app.cryptolens.io/docs/api/v3/Activate
         """
+        pubkey = RSAPublicKey._try_from_string(public_key)
+        if pubkey is None:
+            return _signed_key_request("key/activate", token, public_key, product_id, key, {
+                "MachineCode": machine_code, "FieldsToReturn": fields_to_return, "metadata": metadata,
+                "FloatingTimeInterval": floating_time_interval, "MaxOverdraft": max_overdraft,
+                "FriendlyName": friendly_name,
+            }, return_metadata=metadata)
         
         response = Response("","",0,"")
         
@@ -54,8 +85,6 @@ class Key:
         except Exception:
             return (None, "Could not contact the server.")
         
-        pubkey = RSAPublicKey.from_string(rsa_pub_key)
-    
         if response.result == 1:
             return (None, response.message)
         else:
@@ -82,7 +111,8 @@ class Key:
                 return (None, "An error occured: {0}".format(ex))
             
     @staticmethod
-    def get_key(token, rsa_pub_key, product_id, key, fields_to_return = 0,\
+    @_accept_rsa_pub_key
+    def get_key(token, public_key, product_id, key, fields_to_return = 0,\
                  metadata = False, floating_time_interval = 0):
         
         """
@@ -90,8 +120,16 @@ class Key:
         (LicenseKey, Message). If an error occurs, LicenseKey will be None. If
         everything went well, no message will be returned.
         
+        public_key accepts RSA XML or an ML-DSA public key (PEM or Base64).
+        The legacy keyword rsa_pub_key remains supported as an alias for public_key.
         More docs: https://app.cryptolens.io/docs/api/v3/GetKey
         """
+        pubkey = RSAPublicKey._try_from_string(public_key)
+        if pubkey is None:
+            return _signed_key_request("key/getkey", token, public_key, product_id, key, {
+                "FieldsToReturn": fields_to_return, "metadata": metadata,
+                "FloatingTimeInterval": floating_time_interval,
+            })
         
         response = Response("","",0,"")
         
@@ -112,8 +150,6 @@ class Key:
         except Exception:
             return (None, "Could not contact the server.")
         
-        pubkey = RSAPublicKey.from_string(rsa_pub_key)
-    
         if response.result == 1:
             return (None, response.message)
         else:

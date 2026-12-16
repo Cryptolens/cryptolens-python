@@ -296,8 +296,57 @@ Please note that this requires `certifi` package to be installed.
 An alternative is to run script in their environment that should fix the issue. You can read more about it in this thread: https://github.com/Cryptolens/cryptolens-python/issues/65
 
 ##### Summary
-The key takeaway is that it is better to address the issue with missing CA on the user side, since this issue will typically be user-specific. If that is not possible, you can use the code above to manually set the path to CA files. Although we have mentioned turning off SSL verification temporarily, it should not be used in production. `Key.activate` takes care of signature verification internally, but some other methods do not. 
+The key takeaway is that it is better to address the issue with missing CA on the user side, since this issue will typically be user-specific. If that is not possible, you can use the code above to manually set the path to CA files. Although we have mentioned turning off SSL verification temporarily, it should not be used in production. `Key.activate` takes care of signature verification internally, but some other methods do not.
 
+## Using ML-DSA with the Devolens License Server
 
+Install `licensing` and import `licensing.mldsa`. ML-DSA verification uses the Python 3.6+ standard library and requires no additional packages. Use `activate` or `get_key` to obtain the response. Save it for offline use and call `verify` with the pinned server public key as PEM bytes, expected product ID and license key.
 
+To request an ML-DSA signature from the License Server, include `LicenseFormat=MLDsaV1` in the form data you send to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
 
+## Hosted ML-DSA licenses
+
+Use `licensing.mldsa.activate_hosted(token, publisher_key_pem, product_id, license_key, machine_code)` and `licensing.mldsa.get_hosted_key(token, publisher_key_pem, product_id, license_key)`.
+
+These methods send `LicenseFormat=MLDsaV1` to `https://api.cryptolens.io` and verify the response using your trusted publisher public key before returning claims. Use GetKey to retrieve license state without activating a device. Your application still applies its license policy to the verified claims.
+
+## Choose the signature algorithm in configuration
+
+Existing code can also use `Key.activate(..., rsa_pub_key=public_key)` and
+`Key.get_key(..., rsa_pub_key=public_key)`. Supply RSA XML or an ML-DSA-44 PEM or
+one-line key. Both methods return the same `LicenseKey` object and message as
+before. Use `LicenseKey.load_from_string(public_key, saved_license)` for saved
+responses or dashboard activation files, with the key that signed the file.
+
+The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
+
+Replace the example strings with your trusted public key, access token, and license key, and set the product ID. For on-premises licensing, set `server_url` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
+
+The existing `Key` methods and `LicenseKey.load_from_string` select the algorithm from the trusted key. Use RSA XML for RSA or the PEM or one-line public key for ML-DSA-44. Check the returned license for `None` before using it. The offline loader verifies the signature. Compare the loaded license's product ID and key to the expected values.
+
+Call the operation you need. Activate can assign a device, GetKey reads the license, and loading a file works offline.
+
+```python
+from pathlib import Path
+from licensing.methods import Helpers, Key
+from licensing.models import LicenseKey
+
+public_key = "YOUR_ONE_LINE_ML_DSA_44_PUBLIC_KEY"
+token = "YOUR_ACTIVATE_AND_GET_KEY_ACCESS_TOKEN"
+key = "YOUR_LICENSE_KEY"
+product_id = 1234
+
+activated, activation_message = Key.activate(
+    token, public_key, product_id, key, Helpers.GetMachineCode(v=2)
+)
+current, get_key_message = Key.get_key(token, public_key, product_id, key)
+loaded = LicenseKey.load_from_string(
+    public_key, Path("license.skm").read_text(encoding="utf-8")
+)
+```
+
+### Verifying ML-DSA activation files
+
+Call `mldsa.verify_activation_file` with the downloaded `.skm` path, the trusted publisher public key in SubjectPublicKeyInfo PEM, the expected product ID, and the expected license key. The file loader accepts files up to 8 MiB and returns the verified license claims.
+
+For a response signed by a local License Server, use `mldsa.verify` with the trusted License Server response public key. If the server forwards a hosted response, verify it with the trusted publisher public key. Apply the application's expiry, machine, and lease rules to the authenticated claims.

@@ -10,6 +10,21 @@ import hashlib
 import subprocess
 import os, os.path
 import ssl
+from functools import wraps
+
+
+def _accept_rsa_pub_key(method):
+    """Translate the legacy keyword before Python binds the required public_key argument."""
+    @wraps(method)
+    def wrapper(*args, **kwargs):
+        if "rsa_pub_key" in kwargs:
+            if "public_key" in kwargs:
+                raise TypeError("{}() received both 'public_key' and 'rsa_pub_key'".format(method.__name__))
+            kwargs["public_key"] = kwargs.pop("rsa_pub_key")
+        return method(*args, **kwargs)
+
+    return wrapper
+
 
 def subprocess_args(include_stdout=True):
     if hasattr(subprocess, 'STARTUPINFO'):
@@ -145,7 +160,7 @@ class HelperMethods:
         return int.from_bytes(base64.b64decode((string)), byteorder='big')
     
     @staticmethod
-    def send_request(method, params):
+    def send_request(method, params, server_address=None):
         """
         Send a POST request to method in the Web API with the specified
         params and return the response string.
@@ -154,8 +169,10 @@ class HelperMethods:
             params: a dictionary of parameters
         """
         
+        server_address = server_address or HelperMethods.server_address
+
         if HelperMethods.verify_SSL:
-            req = urllib.request.Request(HelperMethods.server_address + method, \
+            req = urllib.request.Request(server_address + method, \
                                       urllib.parse.urlencode(params)\
                                       .encode("utf-8"))
             
@@ -174,7 +191,7 @@ class HelperMethods:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
             
-            return urllib.request.urlopen(HelperMethods.server_address + method, \
+            return urllib.request.urlopen(server_address + method, \
                                       urllib.parse.urlencode(params)\
                                       .encode("utf-8"), context=ctx).read().decode("utf-8")
             
@@ -182,7 +199,7 @@ class HelperMethods:
     def start_process_ps_v2():
         ps_args = "-Command (Get-CimInstance -Class Win32_ComputerSystemProduct).UUID"
         
-        cmd = ["powershell", *ps_args.split(" ")]  
+        cmd = ["powershell"] + ps_args.split(" ")
         
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
         out, err = proc.communicate(timeout=120)
