@@ -8,7 +8,7 @@ Created on Thu Jan 24 08:06:39 2019
 import platform
 import uuid
 import sys
-from licensing.internal import HelperMethods
+from licensing.internal import HelperMethods, _accept_rsa_pub_key
 from licensing.models import *
 import json
 from urllib.error import URLError, HTTPError
@@ -41,7 +41,8 @@ class Key:
     """
     
     @staticmethod
-    def activate(token, rsa_pub_key, product_id, key, machine_code, fields_to_return = 0,\
+    @_accept_rsa_pub_key
+    def activate(token, public_key, product_id, key, machine_code, fields_to_return = 0,\
                  metadata = False, floating_time_interval = 0,\
                  max_overdraft = 0, friendly_name = None):
         
@@ -50,12 +51,13 @@ class Key:
         (LicenseKey, Message). If an error occurs, LicenseKey will be None. If
         everything went well, no message will be returned.
         
-        The rsa_pub_key argument accepts RSA XML or an ML-DSA public key (PEM or Base64).
+        public_key accepts RSA XML or an ML-DSA public key (PEM or Base64).
+        The legacy keyword rsa_pub_key remains supported as an alias for public_key.
         More docs: https://app.cryptolens.io/docs/api/v3/Activate
         """
-        pubkey = RSAPublicKey._try_from_string(rsa_pub_key)
+        pubkey = RSAPublicKey._try_from_string(public_key)
         if pubkey is None:
-            return _signed_key_request("key/activate", token, rsa_pub_key, product_id, key, {
+            return _signed_key_request("key/activate", token, public_key, product_id, key, {
                 "MachineCode": machine_code, "FieldsToReturn": fields_to_return, "metadata": metadata,
                 "FloatingTimeInterval": floating_time_interval, "MaxOverdraft": max_overdraft,
                 "FriendlyName": friendly_name,
@@ -109,7 +111,8 @@ class Key:
                 return (None, "An error occured: {0}".format(ex))
             
     @staticmethod
-    def get_key(token, rsa_pub_key, product_id, key, fields_to_return = 0,\
+    @_accept_rsa_pub_key
+    def get_key(token, public_key, product_id, key, fields_to_return = 0,\
                  metadata = False, floating_time_interval = 0):
         
         """
@@ -117,12 +120,13 @@ class Key:
         (LicenseKey, Message). If an error occurs, LicenseKey will be None. If
         everything went well, no message will be returned.
         
-        The rsa_pub_key argument accepts RSA XML or an ML-DSA public key (PEM or Base64).
+        public_key accepts RSA XML or an ML-DSA public key (PEM or Base64).
+        The legacy keyword rsa_pub_key remains supported as an alias for public_key.
         More docs: https://app.cryptolens.io/docs/api/v3/GetKey
         """
-        pubkey = RSAPublicKey._try_from_string(rsa_pub_key)
+        pubkey = RSAPublicKey._try_from_string(public_key)
         if pubkey is None:
-            return _signed_key_request("key/getkey", token, rsa_pub_key, product_id, key, {
+            return _signed_key_request("key/getkey", token, public_key, product_id, key, {
                 "FieldsToReturn": fields_to_return, "metadata": metadata,
                 "FloatingTimeInterval": floating_time_interval,
             })

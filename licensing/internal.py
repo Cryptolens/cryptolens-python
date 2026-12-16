@@ -10,6 +10,21 @@ import hashlib
 import subprocess
 import os, os.path
 import ssl
+from functools import wraps
+
+
+def _accept_rsa_pub_key(method):
+    """Translate the legacy keyword before Python binds the required public_key argument."""
+    @wraps(method)
+    def wrapper(*args, **kwargs):
+        if "rsa_pub_key" in kwargs:
+            if "public_key" in kwargs:
+                raise TypeError("{}() received both 'public_key' and 'rsa_pub_key'".format(method.__name__))
+            kwargs["public_key"] = kwargs.pop("rsa_pub_key")
+        return method(*args, **kwargs)
+
+    return wrapper
+
 
 def subprocess_args(include_stdout=True):
     if hasattr(subprocess, 'STARTUPINFO'):

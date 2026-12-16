@@ -1,6 +1,7 @@
 import base64
 import json
 import unittest
+from itertools import product
 from pathlib import Path
 
 from unittest.mock import patch
@@ -93,15 +94,16 @@ class LegacyKeySigningTests(unittest.TestCase):
             keys = [fixture["publicKey"]]
             if format_name:
                 keys.append("".join(keys[0].splitlines()[1:-1]))
-            for key in keys:
+            for key, keyword in product(keys, ("public_key", "rsa_pub_key")):
                 for method in (Key.activate, Key.get_key):
-                    with self.subTest(format_name=format_name, method=method.__name__):
+                    with self.subTest(format_name=format_name, method=method.__name__, keyword=keyword):
                         envelope = fixture["response"]
                         options = {"machine_code": "benchmark-machine-0000", "max_overdraft": 1,
                                    "friendly_name": "Test device"} if method == Key.activate else {}
+                        options[keyword] = key
                         with patch.object(HelperMethods, "send_request", return_value=json.dumps(envelope)) as request:
                             license_key, message = method(
-                                token="test", rsa_pub_key=key, product_id=7, key="BENCHMARK-1",
+                                token="test", product_id=7, key="BENCHMARK-1",
                                 floating_time_interval=60, **options)
                         self.assertIsNotNone(license_key, message)
                         self.assertEqual(license_key.product_id, 7)
@@ -114,7 +116,29 @@ class LegacyKeySigningTests(unittest.TestCase):
                             self.assertEqual(fields["FriendlyName"], "Test device")
                         saved = license_key.save_as_string()
                         self.assertEqual(json.loads(saved)["signature"], envelope["signature"])
-                        self.assertEqual(LicenseKey.load_from_string(key, saved).key, "BENCHMARK-1")
+                        loaded = LicenseKey.load_from_string(string=saved, **{keyword: key})
+                        self.assertEqual(loaded.key, "BENCHMARK-1")
+
+    def test_public_key_must_be_supplied_exactly_once(self):
+        public_key = self.rsa["publicKey"]
+        calls = (
+            (Key.activate, ("test",), dict(product_id=7, key="BENCHMARK-1", machine_code="device")),
+            (Key.get_key, ("test",), dict(product_id=7, key="BENCHMARK-1")),
+            (LicenseKey.load_from_string, (), dict(string=json.dumps(self.rsa["response"]))),
+        )
+        with patch.object(HelperMethods, "send_request") as request:
+            for method, args, options in calls:
+                with self.subTest(method=method.__name__):
+                    with self.assertRaises(TypeError):
+                        method(*args, **options)
+                    with self.assertRaises(TypeError):
+                        method(*args, public_key=public_key, rsa_pub_key=public_key, **options)
+                    for keyword in ("public_key", "rsa_pub_key"):
+                        duplicate = options.copy()
+                        duplicate[keyword] = public_key
+                        with self.assertRaises(TypeError):
+                            method(*(args + (public_key,)), **duplicate)
+            request.assert_not_called()
 
     def test_restricted_floating_activation_and_offline_reload(self):
         # The signed list contains a null placeholder before the floating device.
