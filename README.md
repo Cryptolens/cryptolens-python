@@ -18,12 +18,12 @@ Python docs can be found here: https://help.cryptolens.io/api/python/
 
 ### Python 3
 ```
-pip install licensing
+pip install "licensing>=0.57"
 ```
 
 ### Python 2
 Please copy `cryptolens_python2.py` file into your project folder. The entire library is contained in that file.
-> In the examples below, please disregard the imports and use only the following one:
+> Python 2 and IronPython use RSA. In the examples below, replace `public_key=public_key` with `rsa_pub_key=public_key` and use the following import in place of the Python 3 imports.
 
 ```python
 from cryptolens_python2 import *
@@ -55,35 +55,38 @@ In Python 2:
 from cryptolens_python2 import *
 ```
 
-Now we can perform the actual key verification:
+Copy an access token with **Activate** permission from [QuickStart](https://app.cryptolens.io/docs/api/v3/QuickStart). Use the product ID and license key from your product page. `Helpers.GetMachineCode(v=2)` identifies the device.
+
+In Python 3, the SDK selects the signature algorithm from `public_key`. Copy one of these keys from the account that owns the product.
+
+* **RSA** — Copy the RSA public key in XML format from QuickStart.
+* **ML-DSA-44** (Python 3.6 or later) — Copy the one-line **ML-DSA Publisher Public Key** from [Account Security](https://app.cryptolens.io/Security#license-signing-keys) under **License Signing Keys**. You can also use the complete PEM file contents.
 
 ```python
-RSAPubKey = "<RSAKeyValue><Modulus>sGbvxwdlDbqFXOMlVUnAF5ew0t0WpPW7rFpI5jHQOFkht/326dvh7t74RYeMpjy357NljouhpTLA3a6idnn4j6c3jmPWBkjZndGsPL4Bqm+fwE48nKpGPjkj4q/yzT4tHXBTyvaBjA8bVoCTnu+LiC4XEaLZRThGzIn5KQXKCigg6tQRy0GXE13XYFVz/x1mjFbT9/7dS8p85n8BuwlY5JvuBIQkKhuCNFfrUxBWyu87CFnXWjIupCD2VO/GbxaCvzrRjLZjAngLCMtZbYBALksqGPgTUN7ZM24XbPWyLtKPaXF2i4XRR9u6eTj5BfnLbKAU5PIVfjIS+vNYYogteQ==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>"
-auth = "WyIyNTU1IiwiRjdZZTB4RmtuTVcrQlNqcSszbmFMMHB3aWFJTlBsWW1Mbm9raVFyRyJd=="
+public_key = "YOUR_PUBLIC_KEY"
+auth = "YOUR_ACTIVATE_ACCESS_TOKEN"
 
-result = Key.activate(token=auth,\
-                   rsa_pub_key=RSAPubKey,\
-                   product_id=3349, \
-                   key="ICVLD-VVSZR-ZTICT-YKGXL",\
-                   machine_code=Helpers.GetMachineCode(v=2))
+result = Key.activate(
+    token=auth,
+    public_key=public_key,
+    product_id=3349,
+    key="ICVLD-VVSZR-ZTICT-YKGXL",
+    machine_code=Helpers.GetMachineCode(v=2)
+)
 
 if result[0] == None or not Helpers.IsOnRightMachine(result[0], v=2):
     # an error occurred or the key is invalid or it cannot be activated
     # (eg. the limit of activated devices was achieved)
     print("The license does not work: {0}".format(result[1]))
 else:
-    # everything went fine if we are here!
-    print("The license is valid!")
+    # Apply your remaining license checks before enabling features.
+    print("Activation successful.")
     license_key = result[0]
     print("Feature 1: " + str(license_key.f1))
     print("License expires: " + str(license_key.expires))
 ```
 
-* `RSAPubKey` - the RSA public key (can be found [here](https://app.cryptolens.io/docs/api/v3/QuickStart#api-keys), in *API Keys* section).
-* `token` - the access token (can be found [here](https://app.cryptolens.io/docs/api/v3/QuickStart#api-keys), in *API Keys* section).
-* `product_id` - the id of the product can be found on the product page.
-* `key` - the license key to be verified
-* `machine_code` - the unique id of the device.
+With `licensing` 0.57 or later, use `public_key` with `Key.activate`, `Key.get_key` and `LicenseKey.load_from_string`. Existing calls using `rsa_pub_key` still work. Pass only one of these keywords per call.
 
 **Note:** The code above assumes that node-locking is enabled. By default, license keys are created with _Maximum Number of Machines_ set to zero, which deactivates node-locking. As a result, machines will not be registered and the call to `Helpers.IsOnRightMachine(result[0])` will return `False`. You can read more about this behaviour [here](https://help.cryptolens.io/faq/index#maximum-number-of-machines).
 
@@ -92,19 +95,19 @@ else:
 Assuming the license key verification was successful, we can save the result in a file so that we can use it instead of contacting Cryptolens.
 
 ```python
-# res is obtained from the code above
+# result comes from Key.activate above
 if result[0] != None:
     # saving license file to disk
     with open('licensefile.skm', 'w') as f:
         f.write(result[0].save_as_string())
 ```
 
-When loading it back, we can use the code below:
+To load the saved license, use the same trusted `public_key` you used for activation.
 
 ```python
 # read license file from file
 with open('licensefile.skm', 'r') as f:
-    license_key = LicenseKey.load_from_string(pubKey, f.read())
+    license_key = LicenseKey.load_from_string(public_key, f.read())
     
     if license_key == None or not Helpers.IsOnRightMachine(license_key, v=2):
         print("NOTE: This license file does not belong to this machine.")
@@ -113,12 +116,12 @@ with open('licensefile.skm', 'r') as f:
         print("License expires: " + str(license_key.expires))
 ```
 
-If you want to make sure that the license file is not too old, you can specify the maximum number of days as shown below (after 30 days, this method will return NoneType).
+To limit the age of the signed response, pass the maximum number of days as the third argument. This example returns `None` if the signature is more than 30 days old.
 
 ```python
 # read license file from file
 with open('licensefile.skm', 'r') as f:
-    license_key = LicenseKey.load_from_string(pubKey, f.read(), 30)
+    license_key = LicenseKey.load_from_string(public_key, f.read(), 30)
     
     if license_key == None or not Helpers.IsOnRightMachine(license_key, v=2):
         print("NOTE: This license file does not belong to this machine.")
@@ -136,16 +139,18 @@ The code below has a floatingTimeInterval of 300 seconds and maxOverdraft set to
 from licensing.models import *
 from licensing.methods import Key, Helpers
 
-RSAPubKey = "<RSAKeyValue><Modulus>sGbvxwdlDbqFXOMlVUnAF5ew0t0WpPW7rFpI5jHQOFkht/326dvh7t74RYeMpjy357NljouhpTLA3a6idnn4j6c3jmPWBkjZndGsPL4Bqm+fwE48nKpGPjkj4q/yzT4tHXBTyvaBjA8bVoCTnu+LiC4XEaLZRThGzIn5KQXKCigg6tQRy0GXE13XYFVz/x1mjFbT9/7dS8p85n8BuwlY5JvuBIQkKhuCNFfrUxBWyu87CFnXWjIupCD2VO/GbxaCvzrRjLZjAngLCMtZbYBALksqGPgTUN7ZM24XbPWyLtKPaXF2i4XRR9u6eTj5BfnLbKAU5PIVfjIS+vNYYogteQ==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>"
-auth = "WyIyNTU1IiwiRjdZZTB4RmtuTVcrQlNqcSszbmFMMHB3aWFJTlBsWW1Mbm9raVFyRyJd=="
+public_key = "YOUR_PUBLIC_KEY"
+auth = "YOUR_ACTIVATE_ACCESS_TOKEN"
 
-result = Key.activate(token=auth,\
-                   rsa_pub_key=RSAPubKey,\
-                   product_id=3349, \
-                   key="ICVLD-VVSZR-ZTICT-YKGXL",\
-                   machine_code=Helpers.GetMachineCode(v=2),\
-                   floating_time_interval=300,\
-                   max_overdraft=1)
+result = Key.activate(
+    token=auth,
+    public_key=public_key,
+    product_id=3349,
+    key="ICVLD-VVSZR-ZTICT-YKGXL",
+    machine_code=Helpers.GetMachineCode(v=2),
+    floating_time_interval=300,
+    max_overdraft=1
+)
 
 if result[0] == None or not Helpers.IsOnRightMachine(result[0], is_floating_license=True, allow_overdraft=True, v=2):
     print("An error occurred: {0}".format(result[1]))
@@ -169,27 +174,29 @@ You can define which features should count as trial by [editing feature definiti
 
 #### Implementation
 
-The code below shows how to create trial key. If the trial key is successful, `trial_key[0]` will contain the license key string. We then need to call `Key.Activate` (as shown in the earlier examples) with the obtained license key to verify the license.
+Replace the product ID, access tokens and public key with your own values. Use the same product ID and machine code to create and activate the trial key.
 
 ```python
 from licensing.models import *
 from licensing.methods import Key, Helpers
 
-trial_key = Key.create_trial_key("WyIzODQ0IiwiempTRWs4SnBKTTArYUh3WkwyZ0VwQkVyeTlUVkRWK2ZTOS8wcTBmaCJd", 3941, Helpers.GetMachineCode(v=2))
+product_id = 3941
+machine_code = Helpers.GetMachineCode(v=2)
+trial_key = Key.create_trial_key("YOUR_CREATE_TRIAL_KEY_ACCESS_TOKEN", product_id, machine_code)
 
-if trial_key[0] == None:
-    print("An error occurred: {0}".format(trial_key[1]))
+if trial_key[0] is None:
+    raise SystemExit("Could not create the trial key: {0}".format(trial_key[1]))
 
+public_key = "YOUR_PUBLIC_KEY"
+auth = "YOUR_ACTIVATE_ACCESS_TOKEN"
 
-RSAPubKey = "<RSAKeyValue><Modulus>sGbvxwdlDbqFXOMlVUnAF5ew0t0WpPW7rFpI5jHQOFkht/326dvh7t74RYeMpjy357NljouhpTLA3a6idnn4j6c3jmPWBkjZndGsPL4Bqm+fwE48nKpGPjkj4q/yzT4tHXBTyvaBjA8bVoCTnu+LiC4XEaLZRThGzIn5KQXKCigg6tQRy0GXE13XYFVz/x1mjFbT9/7dS8p85n8BuwlY5JvuBIQkKhuCNFfrUxBWyu87CFnXWjIupCD2VO/GbxaCvzrRjLZjAngLCMtZbYBALksqGPgTUN7ZM24XbPWyLtKPaXF2i4XRR9u6eTj5BfnLbKAU5PIVfjIS+vNYYogteQ==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>"
-auth = "WyIyNTU1IiwiRjdZZTB4RmtuTVcrQlNqcSszbmFMMHB3aWFJTlBsWW1Mbm9raVFyRyJd=="
-
-result = Key.activate(token=auth,\
-                   rsa_pub_key=RSAPubKey,\
-                   product_id=3349, \
-                   key=trial_key[0],\
-                   machine_code=Helpers.GetMachineCode(v=2))
-
+result = Key.activate(
+    token=auth,
+    public_key=public_key,
+    product_id=product_id,
+    key=trial_key[0],
+    machine_code=machine_code
+)
 
 if result[0] == None or not Helpers.IsOnRightMachine(result[0], v=2):
     print("An error occurred: {0}".format(result[1]))
@@ -263,7 +270,7 @@ SSL verification can temporarily be disabled by adding the line below before any
 HelperMethods.verify_SSL = False
 ```
 
-The Cryptolens Python SDK will verify that the license information has not changed since it left the server using your RSA Public Key. However, we recommend to keep this value unchanged.
+Keep SSL verification enabled. `Key.activate` and `Key.get_key` use your public key to verify the license signature.
 
 ### Possible errors
 
@@ -306,44 +313,36 @@ To request an ML-DSA signature from the License Server, include `LicenseFormat=M
 
 ## Hosted ML-DSA licenses
 
-Use `licensing.mldsa.activate_hosted(token, publisher_key_pem, product_id, license_key, machine_code)` and `licensing.mldsa.get_hosted_key(token, publisher_key_pem, product_id, license_key)`.
+Use `Key.activate` to activate a machine or `Key.get_key` to retrieve a license without activating it. Pass your ML-DSA Publisher Public Key as `public_key`. Both methods return a `LicenseKey` and a message. If verification fails, the first value is `None`. The example below requires an access token with **GetKey** permission.
 
-These methods send `LicenseFormat=MLDsaV1` to `https://api.cryptolens.io` and verify the response using your trusted publisher public key before returning claims. Use GetKey to retrieve license state without activating a device. Your application still applies its license policy to the verified claims.
+```python
+from licensing.methods import Key
+
+public_key = "YOUR_ONE_LINE_ML_DSA_44_PUBLIC_KEY"
+auth = "YOUR_GET_KEY_ACCESS_TOKEN"
+
+license_key, message = Key.get_key(
+    token=auth,
+    public_key=public_key,
+    product_id=3349,
+    key="ICVLD-VVSZR-ZTICT-YKGXL"
+)
+
+if license_key is None:
+    print("Could not verify the license.", message)
+else:
+    print("Signature verified for product", license_key.product_id)
+```
+
+For saved responses and activation files, use `LicenseKey.load_from_string(public_key, saved_license)`. Check for `None` before comparing the product ID and license key with the expected values. Apply the [license checks](https://help.cryptolens.io/examples/key-verification#does-a-successful-api-response-mean-the-license-is-valid) your application needs before allowing access.
+
+If you prefer a dictionary of verified claims, use `licensing.mldsa.activate_hosted` or `licensing.mldsa.get_hosted_key`.
 
 ## Choose the signature algorithm in configuration
 
-Existing code can also use `Key.activate(..., rsa_pub_key=public_key)` and
-`Key.get_key(..., rsa_pub_key=public_key)`. Supply RSA XML or an ML-DSA-44 PEM or
-one-line key. Both methods return the same `LicenseKey` object and message as
-before. Use `LicenseKey.load_from_string(public_key, saved_license)` for saved
-responses or dashboard activation files, with the key that signed the file.
+To choose the algorithm explicitly, use `KeyClient` from `licensing.configured`. It defaults to RSA. For ML-DSA-44, use `KeyClient(public_key, signature_algorithm="ml-dsa-44")`. Its `activate` and `get_key` methods return a dictionary of verified claims.
 
-The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
-
-Replace the example strings with your trusted public key, access token, and license key, and set the product ID. For on-premises licensing, set `server_url` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
-
-The existing `Key` methods and `LicenseKey.load_from_string` select the algorithm from the trusted key. Use RSA XML for RSA or the PEM or one-line public key for ML-DSA-44. Check the returned license for `None` before using it. The offline loader verifies the signature. Compare the loaded license's product ID and key to the expected values.
-
-Call the operation you need. Activate can assign a device, GetKey reads the license, and loading a file works offline.
-
-```python
-from pathlib import Path
-from licensing.methods import Helpers, Key
-from licensing.models import LicenseKey
-
-public_key = "YOUR_ONE_LINE_ML_DSA_44_PUBLIC_KEY"
-token = "YOUR_ACTIVATE_AND_GET_KEY_ACCESS_TOKEN"
-key = "YOUR_LICENSE_KEY"
-product_id = 1234
-
-activated, activation_message = Key.activate(
-    token, public_key, product_id, key, Helpers.GetMachineCode(v=2)
-)
-current, get_key_message = Key.get_key(token, public_key, product_id, key)
-loaded = LicenseKey.load_from_string(
-    public_key, Path("license.skm").read_text(encoding="utf-8")
-)
-```
+For on-premises licensing, set `server_url` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply your application's machine, expiry and lease policy after verification.
 
 ### Verifying ML-DSA activation files
 
