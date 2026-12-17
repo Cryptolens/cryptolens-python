@@ -27,6 +27,12 @@ class MlDsaLicenseTests(unittest.TestCase):
         self.assertEqual(claims["Key"], "BENCHMARK-1")
         self.assertEqual(claims["ActivatedMachines"][0]["Mid"], "benchmark-machine-0000")
 
+    def test_verification_preserves_the_signed_key_when_case_differs(self):
+        for entered in ("benchmark-1", "BeNcHmArK-1"):
+            with self.subTest(entered=entered):
+                claims = mldsa.verify(json.dumps(self.response), self.public_key, 7, entered)
+                self.assertEqual(claims["Key"], "BENCHMARK-1")
+
     def test_configured_client_verifies_mldsa_activate_and_get_key(self):
         client = KeyClient(self.public_key, signature_algorithm="ml-dsa-44", server_url="http://localhost:8080")
         with patch.object(HelperMethods, "send_request", return_value=json.dumps(self.response)) as request:
@@ -71,7 +77,8 @@ class MlDsaLicenseTests(unittest.TestCase):
             mldsa.verify(json.dumps(self.response), public_key, 7, "BENCHMARK-1")
 
     def test_rejects_unexpected_product_or_license_key(self):
-        for product_id, license_key in ((8, "BENCHMARK-1"), (7, "WRONG-KEY")):
+        for product_id, license_key in ((8, "BENCHMARK-1"), (7, "WRONG-KEY"), (7, "benchmark-1 "),
+                                        (7, "BENCHMAR\u212a-1")):
             with self.subTest(product_id=product_id, license_key=license_key):
                 with self.assertRaisesRegex(ValueError, "claims do not match"):
                     mldsa.verify(json.dumps(self.response), self.public_key, product_id, license_key)
@@ -118,6 +125,67 @@ class LegacyKeySigningTests(unittest.TestCase):
                         self.assertEqual(json.loads(saved)["signature"], envelope["signature"])
                         loaded = LicenseKey.load_from_string(string=saved, **{keyword: key})
                         self.assertEqual(loaded.key, "BENCHMARK-1")
+
+    def test_online_methods_match_the_signed_product_and_key(self):
+        for fixture, method in product((self.rsa, self.ml), (Key.activate, Key.get_key)):
+            options = {"machine_code": "benchmark-machine-0000"} if method == Key.activate else {}
+            response = json.dumps(fixture["response"])
+            with patch.object(HelperMethods, "send_request", return_value=response):
+                with self.subTest(method=method.__name__, rsa=fixture is self.rsa):
+                    license_key, message = method("test", fixture["publicKey"], 7, "BeNcHmArK-1", **options)
+                    self.assertIsNotNone(license_key, message)
+                    self.assertEqual(license_key.key, "BENCHMARK-1")
+
+                for product_id, key in ((8, "BENCHMARK-1"), (7, "BENCHMARK-2")):
+                    with self.subTest(method=method.__name__, rsa=fixture is self.rsa, product_id=product_id, key=key):
+                        license_key, message = method("test", fixture["publicKey"], product_id, key, **options)
+                        self.assertIsNone(license_key)
+                        self.assertIn("claims do not match", message)
+
+    def test_rsa_methods_keep_decimal_product_ids_and_reject_invalid_signatures(self):
+        for method in (Key.activate, Key.get_key):
+            options = {"machine_code": "benchmark-machine-0000"} if method == Key.activate else {}
+            with self.subTest(method=method.__name__):
+                response = self.rsa["response"]
+                with patch.object(HelperMethods, "send_request", return_value=json.dumps(response)):
+                    license_key, _ = method("test", self.rsa["publicKey"], "7", "benchmark-1", **options)
+                    self.assertEqual(license_key.product_id, 7)
+                    self.assertIsNone(method("test", self.rsa["publicKey"], "8", "benchmark-1", **options)[0])
+
+                invalid = dict(response, signature=base64.b64encode(bytes(256)).decode("ascii"))
+                with patch.object(HelperMethods, "send_request", return_value=json.dumps(invalid)):
+                    license_key, message = method("test", self.rsa["publicKey"], 7, "benchmark-1", **options)
+                    self.assertIsNone(license_key)
+                    self.assertIn("signature check failed", message)
+
+    def test_rsa_activation_checks_the_license_before_metadata(self):
+        response = dict(self.rsa["response"], metadata={"signature": "test"})
+        with patch.object(HelperMethods, "send_request", return_value=json.dumps(response)), \
+                patch.object(HelperMethods, "verify_signature_metadata", return_value=(True, b'{"seats": 2}')) as verify:
+            result = Key.activate("test", self.rsa["publicKey"], 8, "BENCHMARK-1", "device", metadata=True)
+            self.assertIsNone(result[0])
+            self.assertIn("claims do not match", result[1])
+            verify.assert_not_called()
+
+            license_key, _, metadata = Key.activate(
+                "test", self.rsa["publicKey"], 7, "benchmark-1", "device", metadata=True)
+            self.assertEqual(license_key.key, "BENCHMARK-1")
+            self.assertEqual(metadata, {"seats": 2})
+
+    def test_configured_clients_preserve_request_and_signed_key_casing(self):
+        entered = "BeNcHmArK-1"
+        for algorithm, fixture in (("rsa", self.rsa), ("ml-dsa-44", self.ml)):
+            with self.subTest(algorithm=algorithm):
+                client = KeyClient(fixture["publicKey"], signature_algorithm=algorithm)
+                response = json.dumps(fixture["response"])
+                with patch.object(HelperMethods, "send_request", return_value=response) as request:
+                    activated = client.activate("test", 7, entered, "benchmark-machine-0000")
+                    fetched = client.get_key("test", 7, entered)
+                    self.assertEqual(activated["Key"], "BENCHMARK-1")
+                    self.assertEqual(fetched["Key"], "BENCHMARK-1")
+                    self.assertEqual([call[0][1]["Key"] for call in request.call_args_list], [entered, entered])
+                    with self.assertRaisesRegex(ValueError, "claims do not match"):
+                        client.get_key("test", 7, "benchmark-2")
 
     def test_public_key_must_be_supplied_exactly_once(self):
         public_key = self.rsa["publicKey"]

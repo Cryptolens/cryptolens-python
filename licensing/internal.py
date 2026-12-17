@@ -11,6 +11,16 @@ import subprocess
 import os, os.path
 import ssl
 from functools import wraps
+from string import ascii_lowercase, ascii_uppercase
+
+
+_LICENSE_KEY_CASE = str.maketrans(ascii_lowercase, ascii_uppercase)
+
+
+def _license_keys_match(signed_key, requested_key):
+    """Ignore ASCII letter case without changing the signed or requested key."""
+    return (isinstance(signed_key, str) and isinstance(requested_key, str)
+            and signed_key.translate(_LICENSE_KEY_CASE) == requested_key.translate(_LICENSE_KEY_CASE))
 
 
 def _accept_rsa_pub_key(method):

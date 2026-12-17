@@ -8,7 +8,7 @@ Created on Thu Jan 24 08:06:39 2019
 import platform
 import uuid
 import sys
-from licensing.internal import HelperMethods, _accept_rsa_pub_key
+from licensing.internal import HelperMethods, _accept_rsa_pub_key, _license_keys_match
 from licensing.models import *
 import json
 from urllib.error import URLError, HTTPError
@@ -34,6 +34,22 @@ def _signed_key_request(method, token, public_key, product_id, key, parameters, 
         return (None, str(error))
 
 
+def _verified_rsa_license(response, public_key, product_id, key):
+    if not HelperMethods.verify_signature(response, public_key):
+        return (None, "The signature check failed.")
+
+    license_key = LicenseKey.from_response(response)
+    # Existing RSA callers may pass a decimal string as the product ID.
+    if isinstance(product_id, str) and product_id.isdecimal():
+        product_id = int(product_id)
+
+    if (type(product_id) is not int or type(license_key.product_id) is not int
+            or license_key.product_id != product_id
+            or not _license_keys_match(license_key.key, key)):
+        return (None, "The signed license claims do not match the request.")
+    return (license_key, response.message)
+
+
 class Key:
     
     """
@@ -53,6 +69,7 @@ class Key:
         
         public_key accepts RSA XML or an ML-DSA public key (PEM or Base64).
         The legacy keyword rsa_pub_key remains supported as an alias for public_key.
+        The signed product ID and license key must match the request. Key comparison ignores ASCII case.
         More docs: https://app.cryptolens.io/docs/api/v3/Activate
         """
         pubkey = RSAPublicKey._try_from_string(public_key)
@@ -87,29 +104,23 @@ class Key:
         
         if response.result == 1:
             return (None, response.message)
-        else:
-            try:
-                if HelperMethods.verify_signature(response, pubkey):
-                    if metadata:
-                        
-                        try:
-                            metadata_s = HelperMethods.verify_signature_metadata(response.metadata["signature"], pubkey)
-                        
-                            if metadata_s[0]:
-                                return (LicenseKey.from_response(response), response.message, json.loads(metadata_s[1]))
-                            else:
-                                return (LicenseKey.from_response(response), response.message, "Signature check for metadata object failed.")
-                        except:
-                            return (LicenseKey.from_response(response), response.message, "Signature check for metadata object failed.")
 
-                                
-                    else:
-                        return (LicenseKey.from_response(response), response.message)
-                else:
-                    return (None, "The signature check failed.")
-            except Exception as ex:
-                return (None, "An error occured: {0}".format(ex))
-            
+        try:
+            license_key, message = _verified_rsa_license(response, pubkey, product_id, key)
+        except Exception as ex:
+            return (None, "An error occured: {0}".format(ex))
+
+        if license_key is None or not metadata:
+            return (license_key, message)
+
+        try:
+            valid, data = HelperMethods.verify_signature_metadata(response.metadata["signature"], pubkey)
+            if valid:
+                return (license_key, message, json.loads(data))
+        except Exception:
+            pass
+        return (license_key, message, "Signature check for metadata object failed.")
+
     @staticmethod
     @_accept_rsa_pub_key
     def get_key(token, public_key, product_id, key, fields_to_return = 0,\
@@ -122,6 +133,7 @@ class Key:
         
         public_key accepts RSA XML or an ML-DSA public key (PEM or Base64).
         The legacy keyword rsa_pub_key remains supported as an alias for public_key.
+        The signed product ID and license key must match the request. Key comparison ignores ASCII case.
         More docs: https://app.cryptolens.io/docs/api/v3/GetKey
         """
         pubkey = RSAPublicKey._try_from_string(public_key)
@@ -152,15 +164,12 @@ class Key:
         
         if response.result == 1:
             return (None, response.message)
-        else:
-            try:
-                if HelperMethods.verify_signature(response, pubkey):
-                    return (LicenseKey.from_response(response), response.message)
-                else:
-                    return (None, "The signature check failed.")
-            except Exception:
-                return (None, "The signature check failed.")
-     
+
+        try:
+            return _verified_rsa_license(response, pubkey, product_id, key)
+        except Exception:
+            return (None, "The signature check failed.")
+
     @staticmethod
     def create_trial_key(token, product_id, machine_code, friendly_name= ""):
         """

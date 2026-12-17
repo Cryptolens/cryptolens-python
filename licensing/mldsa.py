@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 from . import _mldsa44
-from .internal import HelperMethods
+from .internal import HelperMethods, _license_keys_match
 
 LICENSE_FORMAT = "MLDsaV1"
 _HOSTED_API = "https://api.cryptolens.io"
@@ -46,7 +46,7 @@ def _verified_claims(response_json, trusted_public_key_pem, product_id=None, lic
     if (not isinstance(claims, dict) or type(claims.get("ProductId")) is not int
             or not isinstance(claims.get("Key"), str)
             or (product_id is not None and claims["ProductId"] != product_id)
-            or (license_key is not None and claims["Key"] != license_key)):
+            or (license_key is not None and not _license_keys_match(claims["Key"], license_key))):
         raise ValueError("The signed license claims do not match the request.")
     return signed
 
