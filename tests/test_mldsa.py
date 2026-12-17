@@ -126,6 +126,52 @@ class LegacyKeySigningTests(unittest.TestCase):
                         loaded = LicenseKey.load_from_string(string=saved, **{keyword: key})
                         self.assertEqual(loaded.key, "BENCHMARK-1")
 
+    def test_online_methods_match_the_signed_product_and_key(self):
+        for fixture, method in product((self.rsa, self.ml), (Key.activate, Key.get_key)):
+            options = {"machine_code": "benchmark-machine-0000"} if method == Key.activate else {}
+            response = json.dumps(fixture["response"])
+            with patch.object(HelperMethods, "send_request", return_value=response):
+                with self.subTest(method=method.__name__, rsa=fixture is self.rsa):
+                    license_key, message = method("test", fixture["publicKey"], 7, "BeNcHmArK-1", **options)
+                    self.assertIsNotNone(license_key, message)
+                    self.assertEqual(license_key.key, "BENCHMARK-1")
+
+                for product_id, key in ((8, "BENCHMARK-1"), (7, "BENCHMARK-2")):
+                    with self.subTest(method=method.__name__, rsa=fixture is self.rsa, product_id=product_id, key=key):
+                        license_key, message = method("test", fixture["publicKey"], product_id, key, **options)
+                        self.assertIsNone(license_key)
+                        self.assertIn("claims do not match", message)
+
+    def test_rsa_methods_keep_decimal_product_ids_and_reject_invalid_signatures(self):
+        for method in (Key.activate, Key.get_key):
+            options = {"machine_code": "benchmark-machine-0000"} if method == Key.activate else {}
+            with self.subTest(method=method.__name__):
+                response = self.rsa["response"]
+                with patch.object(HelperMethods, "send_request", return_value=json.dumps(response)):
+                    license_key, _ = method("test", self.rsa["publicKey"], "7", "benchmark-1", **options)
+                    self.assertEqual(license_key.product_id, 7)
+                    self.assertIsNone(method("test", self.rsa["publicKey"], "8", "benchmark-1", **options)[0])
+
+                invalid = dict(response, signature=base64.b64encode(bytes(256)).decode("ascii"))
+                with patch.object(HelperMethods, "send_request", return_value=json.dumps(invalid)):
+                    license_key, message = method("test", self.rsa["publicKey"], 7, "benchmark-1", **options)
+                    self.assertIsNone(license_key)
+                    self.assertIn("signature check failed", message)
+
+    def test_rsa_activation_checks_the_license_before_metadata(self):
+        response = dict(self.rsa["response"], metadata={"signature": "test"})
+        with patch.object(HelperMethods, "send_request", return_value=json.dumps(response)), \
+                patch.object(HelperMethods, "verify_signature_metadata", return_value=(True, b'{"seats": 2}')) as verify:
+            result = Key.activate("test", self.rsa["publicKey"], 8, "BENCHMARK-1", "device", metadata=True)
+            self.assertIsNone(result[0])
+            self.assertIn("claims do not match", result[1])
+            verify.assert_not_called()
+
+            license_key, _, metadata = Key.activate(
+                "test", self.rsa["publicKey"], 7, "benchmark-1", "device", metadata=True)
+            self.assertEqual(license_key.key, "BENCHMARK-1")
+            self.assertEqual(metadata, {"seats": 2})
+
     def test_configured_clients_preserve_request_and_signed_key_casing(self):
         entered = "BeNcHmArK-1"
         for algorithm, fixture in (("rsa", self.rsa), ("ml-dsa-44", self.ml)):
