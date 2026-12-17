@@ -4,7 +4,7 @@ import base64
 import json
 from urllib.parse import urlsplit
 
-from .internal import HelperMethods
+from .internal import HelperMethods, _license_keys_match
 from .models import Response, RSAPublicKey
 
 
@@ -47,6 +47,6 @@ class KeyClient:
             raise ValueError(response.message or "The RSA signature is invalid.")
 
         claims = json.loads(base64.b64decode(response.license_key, validate=True).decode("utf-8"))
-        if claims.get("ProductId") != product_id or claims.get("Key") != license_key:
+        if claims.get("ProductId") != product_id or not _license_keys_match(claims.get("Key"), license_key):
             raise ValueError("The signed license claims do not match the request.")
         return claims
