@@ -1,12 +1,16 @@
-# Cryptolens Client API for Python
+# Devolens Python SDK for Software Licensing
 
 [![Downloads](https://pepy.tech/badge/licensing)](https://pepy.tech/project/licensing)
 [![Downloads](https://pepy.tech/badge/licensing/month)](https://pepy.tech/project/licensing)
 [![Downloads](https://pepy.tech/badge/licensing/week)](https://pepy.tech/project/licensing)
 
-This library contains helper methods to verify license keys in Python.
+[Devolens](https://devolens.com/) (formerly Cryptolens) helps you manage software licenses for your Python applications and plugins.
 
-Python docs can be found here: https://help.cryptolens.io/api/python/
+For example, if you sell analysis software with a scientific instrument, you can use the instrument's serial number as the machine code. Set the license to allow one device and use the same serial number when you activate the license and check it in your application.
+
+You can also verify a saved license offline or use [floating licenses](#floating-licenses) if several people in a lab share a limited number of seats.
+
+[Installation](#installation) | [Key verification](#key-verification) | [Python API reference](https://help.cryptolens.io/api/python/)
 
 **Autodesk Maya**: The Python2 version needs to be used, as described [here](https://cryptolens.io/2019/07/autodesk-maya-plugin-software-licensing/).
 
