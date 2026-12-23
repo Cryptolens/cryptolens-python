@@ -21,7 +21,7 @@
 pip install "licensing>=0.57"
 ```
 
-For legacy environments, see the [Python 2 and IronPython instructions](#python-2).
+> For legacy environments, see the [Python 2 and IronPython instructions](#python-2).
 
 ## Quickstart
 
@@ -66,7 +66,7 @@ If **Maximum Number of Machines** is `0`, you can use the license on any number 
 
 For subscriptions, check the expiration date. If you sell several editions, check which features the license includes. See the [key verification guide](https://help.cryptolens.io/examples/key-verification) for details.
 
-With `licensing` 0.57 or later, use `public_key` with `Key.activate`, `Key.get_key` and `LicenseKey.load_from_string`. Existing calls using `rsa_pub_key` still work. Pass only one of these keywords per call.
+> With `licensing` 0.57 or later, use `public_key` with `Key.activate`, `Key.get_key` and `LicenseKey.load_from_string`. Existing calls using `rsa_pub_key` still work. Pass only one of these keywords per call.
 
 ## Common use cases
 
