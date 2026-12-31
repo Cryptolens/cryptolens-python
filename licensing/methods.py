@@ -1853,9 +1853,11 @@ class Helpers:
         if license_key == None:
             return False
         
-        diff = license_key.expires.replace(tzinfo=datetime.timezone.utc) - datetime.datetime.now(datetime.timezone.utc)
+        # expires is a naive datetime in local time, so convert it instead of labelling it as UTC.
+        expires = datetime.datetime.fromtimestamp(license_key.expires.timestamp(), datetime.timezone.utc)
+        diff = expires - datetime.datetime.now(datetime.timezone.utc)
 
-        if allow_usage_on_expiry_date and diff >= datetime.timedelta(0) or not(allow_usage_on_expiry_date) and diff > 0:
+        if allow_usage_on_expiry_date and diff >= datetime.timedelta(0) or not(allow_usage_on_expiry_date) and diff > datetime.timedelta(0):
             return True
 
         return False

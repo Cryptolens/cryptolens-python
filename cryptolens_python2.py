@@ -527,7 +527,7 @@ class LicenseKey:
                     licenseKey = LicenseKey.from_response(response)
                     
                     if signature_expiration_interval > 0 and \
-                    (licenseKey.sign_date + datetime.timedelta(days=1*signature_expiration_interval) < datetime.datetime.utcnow()):
+                    (licenseKey.sign_date + datetime.timedelta(days=1*signature_expiration_interval) < datetime.datetime.now()):
                         return None
                     
                     return licenseKey

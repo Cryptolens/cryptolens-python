@@ -178,7 +178,8 @@ class LicenseKey:
                     
                     sign_date = licenseKey.sign_date
                     if sign_date.tzinfo is None:           
-                        sign_date = sign_date.replace(tzinfo=datetime.timezone.utc)
+                        # A naive sign_date is in local time.
+                        sign_date = datetime.datetime.fromtimestamp(sign_date.timestamp(), datetime.timezone.utc)
                                         
                     if signature_expiration_interval > 0 and \
                     (sign_date + datetime.timedelta(days=1*signature_expiration_interval) < datetime.datetime.now(datetime.timezone.utc)):
